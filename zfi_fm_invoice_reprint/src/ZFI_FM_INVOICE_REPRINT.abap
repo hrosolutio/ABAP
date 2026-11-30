@@ -136,8 +136,6 @@ FUNCTION zfi_fm_invoice_reprint.
         ls_addressdata TYPE isuaccaddrdata,
         ls_header    TYPE rfgen-header,
         lt_efg_ranges_empty TYPE STANDARD TABLE OF efg_ranges,
-        lt_pdf_lines TYPE STANDARD TABLE OF tline,
-        lv_pdf_size  TYPE i,
         lt_spoolid   TYPE tsfspoolid,
         lv_spoolid   TYPE tsp01-rqident.
 
@@ -453,24 +451,26 @@ FUNCTION zfi_fm_invoice_reprint.
 *    C_PDFCNV_JOBTYPE_OTF) - no depende de nada de la cadena
 *    EFG_PRINT/SmartForm en sí, solo lee el spool ya cerrado.
 *
-*    A diferencia de CONVERT_ABAPSPOOLJOB_2_PDF, en esta función
-*    BIN_FILE solo se rellena si se pide explícitamente
-*    PDF_DESTINATION = 'XSTRING' (constante cuyo valor literal no se
-*    ha verificado) - para no arriesgar un literal a ciegas, se deja
-*    PDF_DESTINATION vacío (modo por defecto, tabla interna) y se
-*    convierte la tabla PDF (líneas binarias TLINE) con
-*    SCMS_BINARY_TO_XSTRING, igual que en el camino OTF anterior
-*    (ahora descartado).
+*    PROBADO EN QA (27/11/2026): con PDF_DESTINATION vacío (tabla
+*    interna PDF, tipo TLINE) el contenido viene corrompido - TLINE es
+*    un campo de CARACTERES (CHAR134), no pensado para binario puro;
+*    en este sistema Unicode cada pareja de bytes se reinterpreta
+*    como un carácter (se veían ideogramas CJK en el depurador al
+*    abrir la tabla), perdiendo datos reales por el camino. La única
+*    vía fiable es BIN_FILE (XSTRING, sin este problema), que solo se
+*    rellena pidiendo PDF_DESTINATION = 'X' (constante
+*    C_PDFCNV_PDFDST_XSTRING, verificada en el depurador). Se
+*    abandona el respaldo por tabla TLINE - si BIN_FILE viene vacío,
+*    se trata como error en vez de arriesgar ese camino ya visto
+*    como no fiable.
 *----------------------------------------------------------------------*
   CALL FUNCTION 'CONVERT_OTFSPOOLJOB_2_PDF'
     EXPORTING
       src_spoolid              = lv_spoolid
       no_dialog                = gc_true
+      pdf_destination           = 'X'
     IMPORTING
-      pdf_bytecount             = lv_pdf_size
       bin_file                  = e_pdf
-    TABLES
-      pdf                       = lt_pdf_lines
     EXCEPTIONS
       err_no_otf_spooljob       = 1
       err_no_spooljob           = 2
@@ -494,26 +494,6 @@ FUNCTION zfi_fm_invoice_reprint.
       es_error-description = |Error técnico en CONVERT_OTFSPOOLJOB_2_PDF (sy-subrc { sy-subrc })|.
     ENDIF.
     RETURN.
-  ENDIF.
-
-  IF e_pdf IS INITIAL AND lt_pdf_lines IS NOT INITIAL.
-    CALL FUNCTION 'SCMS_BINARY_TO_XSTRING'
-      EXPORTING
-        input_length = lv_pdf_size
-      IMPORTING
-        buffer       = e_pdf
-      TABLES
-        binary_tab   = lt_pdf_lines
-      EXCEPTIONS
-        failed       = 1
-        OTHERS       = 2.
-
-    IF sy-subrc <> 0.
-      e_result             = 'NOK'.
-      es_error-code        = |{ sy-subrc }|.
-      es_error-description = |Error técnico en SCMS_BINARY_TO_XSTRING (sy-subrc { sy-subrc })|.
-      RETURN.
-    ENDIF.
   ENDIF.
 
   IF e_pdf IS INITIAL.
