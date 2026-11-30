@@ -442,15 +442,27 @@ FUNCTION zfi_fm_invoice_reprint.
 
 *----------------------------------------------------------------------*
 * 5. Obtención del PDF a partir del spool ya cerrado (ver "CAMBIO DE
-*    DISEÑO 25/11/2026" en la cabecera). CONVERT_ABAPSPOOLJOB_2_PDF es
-*    el conversor estándar de spool a PDF - no depende de nada de la
-*    cadena EFG_PRINT/SmartForm en sí, solo lee el spool ya cerrado.
-*    BIN_FILE devuelve directamente un XSTRING (verificado en SE37);
-*    si viniera vacío, se recurre a la tabla PDF (líneas binarias,
-*    TLINE) con el mismo conversor SCMS_BINARY_TO_XSTRING ya usado en
-*    el camino OTF anterior (ahora descartado).
+*    DISEÑO 25/11/2026" en la cabecera).
+*
+*    PROBADO EN QA (27/11/2026): CONVERT_ABAPSPOOLJOB_2_PDF da
+*    ERR_NO_ABAP_SPOOLJOB (sy-subrc=1) - esa función está pensada para
+*    spools de tipo "lista ABAP" (WRITE/informe clásico), no para los
+*    que genera SmartForms/SAPscript (tipo OTF, nuestro caso).
+*    CONVERT_OTFSPOOLJOB_2_PDF es la función equivalente para spools
+*    de tipo OTF (verificado en SE37: comprueba explícitamente
+*    C_PDFCNV_JOBTYPE_OTF) - no depende de nada de la cadena
+*    EFG_PRINT/SmartForm en sí, solo lee el spool ya cerrado.
+*
+*    A diferencia de CONVERT_ABAPSPOOLJOB_2_PDF, en esta función
+*    BIN_FILE solo se rellena si se pide explícitamente
+*    PDF_DESTINATION = 'XSTRING' (constante cuyo valor literal no se
+*    ha verificado) - para no arriesgar un literal a ciegas, se deja
+*    PDF_DESTINATION vacío (modo por defecto, tabla interna) y se
+*    convierte la tabla PDF (líneas binarias TLINE) con
+*    SCMS_BINARY_TO_XSTRING, igual que en el camino OTF anterior
+*    (ahora descartado).
 *----------------------------------------------------------------------*
-  CALL FUNCTION 'CONVERT_ABAPSPOOLJOB_2_PDF'
+  CALL FUNCTION 'CONVERT_OTFSPOOLJOB_2_PDF'
     EXPORTING
       src_spoolid              = lv_spoolid
       no_dialog                = gc_true
@@ -460,11 +472,11 @@ FUNCTION zfi_fm_invoice_reprint.
     TABLES
       pdf                       = lt_pdf_lines
     EXCEPTIONS
-      err_no_abap_spooljob      = 1
+      err_no_otf_spooljob       = 1
       err_no_spooljob           = 2
       err_no_permission         = 3
       err_conv_not_possible     = 4
-      err_bad_destdevice        = 5
+      err_bad_dstdevice         = 5
       user_cancelled            = 6
       err_spoolerror            = 7
       err_temseerror            = 8
@@ -479,7 +491,7 @@ FUNCTION zfi_fm_invoice_reprint.
     IF sy-msgid IS NOT INITIAL.
       es_error-description = |Error SAP { sy-msgid } { sy-msgno } (tipo { sy-msgty })|.
     ELSE.
-      es_error-description = |Error técnico en CONVERT_ABAPSPOOLJOB_2_PDF (sy-subrc { sy-subrc })|.
+      es_error-description = |Error técnico en CONVERT_OTFSPOOLJOB_2_PDF (sy-subrc { sy-subrc })|.
     ENDIF.
     RETURN.
   ENDIF.
