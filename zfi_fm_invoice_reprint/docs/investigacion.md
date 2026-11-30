@@ -80,41 +80,34 @@ el correo de Diego), con la opción de reimprimir.
   aquí se asume que no hace falta al filtrar directamente por `OPBEL`
   — no verificado.
 
-## Datos de prueba: no disponibles en el sistema de integración
+## Datos de prueba: resuelto
 
-Comprobado (28/07-03/08/2026): en el sistema de integración usado para
-esta investigación, **no hay documentos de factura de IS-U cargados**:
+Comprobado inicialmente (28/07-03/08/2026): el sistema de integración
+usado al principio de esta investigación no tenía documentos de
+factura de IS-U cargados (`ERDK` vacía). Posteriormente se probó contra
+un entorno QA con datos reales de facturación, donde sí se pudo probar
+`ZFI_FM_INVOICE_REPRINT` de principio a fin contra un `OPBEL` real.
 
-- Tabla `ERDK` (cabecera de factura): vacía.
-- `ISU_S_EITERDK_SELECT_ALL` probado directamente en SE37 contra la
-  tabla `EITERDK` (confirmada como tabla real por el propio mensaje de
-  error del sistema, `E9 014` "Error de lectura en tabla EITERDK"):
-  - Con `X_INVOICED = 'X'` (combinación válida): excepción `NOT_FOUND`,
-    0 filas.
-  - Con `X_SIMULATED = 'X'` (combinación válida): mismo resultado,
-    0 filas.
-  - Con los tres flags de estado (`X_SIMULATED`/`X_INVOICED`/
-    `X_TOBRELEASD`) vacíos a la vez: error interno de combinación de
-    parámetros no válida en `ISU_DB_EITERDK_SELECT` — confirma que al
-    menos uno de los tres es obligatorio, no es un fallo del intento
-    anterior.
+## Prueba de principio a fin (27/11/2026): OK
 
-**Conclusión**: este entorno sí tiene datos reales de pagos (`DFKKOP`
-con 893.618 registros), pero no de facturación IS-U. No se ha podido
-probar `ZFI_FM_INVOICE_REPRINT` de principio a fin por falta de un
-`OPBEL` real contra el que probar, no por ningún fallo detectado en la
-cadena en sí.
-
-**Pendiente**: confirmar con quien administra el sistema si hay otro
-entorno/cliente con datos de prueba de facturación, o generar un
-documento real ejecutando antes `SAP_ATC_0051` (EA00) sobre un
-contrato de prueba — esto último no es de solo lectura, requiere
-autorización antes de hacerlo.
+`E_RESULT = 'OK'`, `E_PDF` contiene un PDF válido con los datos reales
+del cliente (nombre, dirección, importes) — verificado descargándolo
+con un report de prueba (`SCMS_XSTRING_TO_BINARY` + `GUI_DOWNLOAD`) y
+abriéndolo. Comparado además contra la propia transacción `EA60`
+imprimiendo el mismo documento de verdad (sin modo de prueba): el
+resultado es visualmente idéntico en ambos. El camino real hasta
+llegar aquí (bastante más largo que la investigación inicial de más
+abajo, con varios callejones sin salida depurando `EFG_PRINT` a fondo)
+está documentado en el README del desarrollo, sección "Historia de la
+depuración en QA".
 
 ## Estimación de esfuerzo (para referencia interna)
 
 Calibrado sobre el desarrollo de `ZFI_FM_PAYMENT_LOT_CLARIFY2` (~5 días
-reales, con depuración incluida): al no haber hecho falta depurar aquí
-(cadena encontrada leyendo código), la estimación se ajustó a 3 días.
-Pendiente de confirmar con la prueba real en SE37 y con la lectura de
-las FORMs pendientes listadas arriba.
+reales, con depuración incluida): la investigación inicial (selección
+del documento, sin depurar) se ajustó a 3 días, pero la parte de
+impresión/generación del PDF resultó mucho más compleja de lo previsto
+(varios días más de depuración en QA para llegar al diseño final por
+spool + `CONVERT_OTFSPOOLJOB_2_PDF`). La estimación de 3 días para todo
+el desarrollo se queda corta — más cercana a 6-7 días reales contando
+toda la depuración.

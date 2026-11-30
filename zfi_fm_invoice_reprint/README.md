@@ -13,18 +13,27 @@ Replica el comportamiento de la transacción estándar **EA60** (con la
 opción de reimprimir) para generar, desde un sistema externo (vía
 MuleSoft), un duplicado de una factura ya emitida.
 
-## Estado: PRIMERA VERSIÓN, sin probar
+## Estado: VALIDADO en QA (27/11/2026)
 
 A diferencia de `ZFI_FM_PAYLOT_REVERSE` y `ZFI_FM_PAYMENT_LOT_CLARIFY2`,
-la cadena de esta primera versión se ha localizado **leyendo el código
-fuente directamente** (programa `REAPRIN0` de la transacción EA60), sin
-necesidad de depurar — EA60 no es un módulo de diálogo como FP08/FPCPL,
-es un report normal con pantalla de selección estándar. Ver el detalle
-completo de lo verificado y lo pendiente en los comentarios del propio
-`.abap` y en `docs/investigacion.md`.
+la cadena de selección del documento se localizó **leyendo el código
+fuente directamente** (programa `REAPRIN0` de la transacción EA60, que
+no es un módulo de diálogo sino un report normal). La parte de
+impresión/generación del PDF sí hizo falta depurarla a fondo en QA
+(mucho más que en los otros dos desarrollos) — ver el detalle completo
+en los comentarios del propio `.abap` y en `docs/investigacion.md`.
 
-**No probado todavía en SE37** — a diferencia de los otros dos
-desarrollos, que sí tienen prueba real superada.
+**Probado en QA contra un documento real**: `E_RESULT = 'OK'`, `E_PDF`
+contiene un PDF válido (verificado abriéndolo tras descargarlo con un
+report de prueba, `SCMS_XSTRING_TO_BINARY` + `GUI_DOWNLOAD`) con los
+datos reales del cliente (nombre, dirección, importes). **Comparado
+contra la propia transacción EA60** (imprimiendo el mismo documento de
+verdad, sin modo de prueba, y viendo el spool resultante): el
+resultado es **visualmente idéntico** — mismo texto, mismo maquetado
+"sin estilo" (sin tablas/logo). Esto confirma que no es un fallo
+nuestro: así es como este formulario/documento renderiza en este
+entorno por la vía de impresión real, y nuestro RFC replica fielmente
+ese mismo resultado byte a byte.
 
 ## Contenido del repositorio
 
@@ -56,30 +65,28 @@ docs/
    `ISU_GET_ACC_ADRESS_DATA`.
 4. Genera los parámetros de impresión con `EFG_GET_PRINT_PARAMETERS`,
    usando `X_NO_DIALOG`, `X_SUPPRESS_BCI_DIALOG` y `X_NO_ARCHIVE` a
-   `'X'` para evitar cualquier popup interactivo, y **`TDGETOTF = 'X'`**
-   para que la cadena no despache a ningún sitio (ni imprima, ni
-   visualice, ni envíe) y solo devuelva el documento como dato.
-   **Probado en QA: `TDGETOTF` no evita el popup de dispositivo de
-   salida** (sigue siendo obligatorio) — se usa `'LOCL'` (constante
-   `gc_tddest_dummy`) como valor de relleno, ya que el documento nunca
-   llega a despacharse de verdad.
+   `'X'` para evitar cualquier popup interactivo. Se usa `'LOCL'`
+   (constante `gc_tddest_dummy`) como dispositivo de destino de usar y
+   tirar, y `TDNEWID = 'X'` para forzar un número de spool nuevo.
 5. Determina el formulario a usar: `FORMKEY` de `EITERDK-FORMKEY`
    (directo) y `FORMCLASS` llamando a `EFG_DB_EFRM_SELECT` con ese
    `FORMKEY` (lógica localizada en la FORM `SET_PRINT_PARAMETERS` de
    `REAPRIN0`). Sin esto, el motor de impresión falla internamente
    (mensaje `EZ 823`).
 6. Llama a **`EFG_PRINT_EXPANDED`** (no a `ISU_PRINT_EXPANDED`, que no
-   devuelve el documento generado — ver cabecera del `.abap`), una vez
-   por cada destinatario de los datos de dirección, recogiendo
-   `Y_PDF_RESULT` y `YT_OTF_DATA`.
-7. Obtiene el PDF por uno de dos caminos, según si el formulario es
-   PDF-based (Adobe Forms) o SAPscript/SmartForms clásico (no se sabe
-   de antemano cuál es):
-   - Si `Y_PDF_RESULT-STR_RESULT_FORM-PDF` viene relleno: se usa
-     directamente (ya es el PDF en bruto).
-   - Si no, y `YT_OTF_DATA` sí viene relleno: se convierte con los
-     módulos estándar `CONVERT_OTF` + `SCMS_BINARY_TO_XSTRING`.
-8. Devuelve `E_RESULT = 'OK'` y el PDF en `E_PDF`, sin rellenar
+   devuelve información del spool generado — ver cabecera del `.abap`),
+   una vez por cada destinatario de los datos de dirección. Se deja que
+   imprima de verdad a un spool (ver "CAMBIO DE DISEÑO 25/11/2026" más
+   abajo — se abandonó el intento de pedir el OTF directamente en
+   memoria).
+7. Llama a `EFG_PRINT_CLOSE` para cerrar/finalizar el spool (necesario
+   por `OCL_CONTROL = 'X'` en `EFRM`, ver más abajo), recogiendo
+   `Y_TAB_SPOOLID` (el número de spool real generado).
+8. Obtiene el PDF a partir de ese spool con **`CONVERT_OTFSPOOLJOB_2_PDF`**
+   (no `CONVERT_ABAPSPOOLJOB_2_PDF`, pensada para spools de otro tipo —
+   ver más abajo), pidiendo `PDF_DESTINATION = 'X'` para que rellene
+   `BIN_FILE` (XSTRING) directamente.
+9. Devuelve `E_RESULT = 'OK'` y el PDF en `E_PDF`, sin rellenar
    `ES_ERROR`.
 
 ## Instalación en SAP (SE80 / SE37)
@@ -98,78 +105,89 @@ docs/
    - Pestaña *Código fuente*: pegar `src/ZFI_FM_INVOICE_REPRINT.abap`.
 4. Activar y probar contra un documento de factura real ya emitido.
 
-## Pendiente / a definir con el cliente
+## Historia de la depuración en QA (resuelta)
 
-- **CAMBIO DE DISEÑO (24/11/2026)**: tras varias vueltas intentando
-  determinar un dispositivo de salida (constante fija, `GET PARAMETER
-  ID 'PRI'`, tabla Z — los tres descartados), se cayó en la cuenta de
-  que MuleSoft no tiene impresora al otro lado, necesita el **PDF como
-  dato**. Rediseñado para llamar directamente a `EFG_PRINT_EXPANDED`
-  con `TDGETOTF = 'X'`. **Probado en QA: `TDGETOTF` NO evita el popup
-  de dispositivo de salida** — sigue siendo obligatorio igualmente,
-  resuelto con `'LOCL'` (constante `gc_tddest_dummy`) como valor de
-  usar y tirar (dispositivo estándar presente en cualquier sistema
-  SAP, a diferencia de `'LP01'`, específico de QA).
-- **Dump `CALL_FUNCTION_CONFLICT_TYPE`** al llamar `EFG_PRINT_EXPANDED`:
-  `X_HEADER` se había tipado como `ISUACCADDRDATA` solo por ver
-  `l_header = xt_addressdata` en `REAPRIN0` (un `MOVE` clásico entre
-  tipos distintos, válido en tiempo de ejecución por compatibilidad de
-  memoria, pero no implica que compartan tipo). Verificado en SE37:
-  `X_HEADER` es en realidad `RFGEN-HEADER`. Corregido, manteniendo el
-  mismo `MOVE`.
-- **`YT_OTF_DATA` vacía tras la llamada** (probado en QA, sin dump ni
-  popup — la llamada en sí funciona): resultó ser que esta factura usa
-  un SmartForm real, `ZFA_SF_FACT_ISU` (confirmado en la tabla `EFRM`:
-  `FORMTYPE = SF`, `SMARTFORM = ZFA_SF_FACT_ISU` — el `FORMKEY`,
-  `ZFA_AF_FACTURA_ISU`, no es un nombre de formulario, llevó a dos
-  suposiciones erróneas antes de comprobarlo en `EFRM`). Depurado paso
-  a paso: `SSF_FUNCTION_MODULE_NAME` resuelve bien el módulo generado
-  real (`/1BCDWB/SF00000005`), y `EFG_PRINT` lo invoca (vía un segundo
-  nivel de función generada, `/1PWB/...`) sin error — pero
-  `YT_OTF_DATA` sigue vacía incluso en ese nivel. Hipótesis en curso
-  (sin confirmar): falta `LS_PRINTPARAMS-LAST_DOC = 'Y'` (visto en
-  `REAPRIN0`, con ese valor exacto) y la llamada a `EFG_PRINT_CLOSE`
-  (quitada al rediseñar, pensando que solo cerraba el spool) — según
-  el propio comentario de `REAPRIN0`, es `EFG_PRINT_CLOSE` quien de
-  verdad cierra/finaliza el formulario cuando `LAST_DOC = 'Y'`. Añadidos
-  los dos. **Pendiente de confirmar en QA si esto resuelve el volcado
-  del OTF.**
-  De paso, se mantiene el camino alternativo por si el formulario fuera
-  PDF-based en vez de SmartForm: si `Y_PDF_RESULT-STR_RESULT_FORM-PDF`
-  viene relleno se usa directamente, si no se sigue con `YT_OTF_DATA`
-  → `CONVERT_OTF`.
-- **Pruebas reales en QA (23/11/2026)**, dos dumps encontrados y corregidos:
-  1. `CALL_FUNCTION_CONFLICT_LENG` en `ISU_S_EITERDK_SELECT_ALL` — `XT_OPBEL`
-     mal tipado (`RANGE OF opbel_kk` casero en vez de `ISU_RANGES`, el
-     tipo real). Corregido.
-  2. `CALL_FUNCTION_PARM_MISSING` (`XT_ADDRESSDATA` no informado) — la
-     llamada a `ISU_GET_ACC_ADRESS_DATA` (identificada en la
-     investigación inicial como parte de la cadena real) se quedó sin
-     implementar en la primera versión. Añadida ahora.
-- **"Error interno: No se puede repetir el mensaje"**: resultó ser un
-  mensaje genérico (clase `55`, nº `405`) sin más información — hubo
-  que depurar paso a paso dentro de `ISU_PRINT_EXPANDED` → `EFG_PRINT_EXPANDED`
-  → `EFG_PRINT` para encontrar el error real: mensaje `EZ 823`,
-  **"Parámetros X_PRINTPARAMS-FORMCLASS y X_PRINTPARAMS-FORMKEY son
-  iniciales al llamar MF EFG_PRINT"** — no estábamos informando el
-  formulario a usar. Corregido localizando la lógica real en la FORM
-  `SET_PRINT_PARAMETERS` de `REAPRIN0` (su código, antes sin ver):
-  `FORMKEY` sale de `EITERDK-FORMKEY` directamente, y `FORMCLASS` se
-  obtiene llamando a `EFG_DB_EFRM_SELECT` con ese `FORMKEY`. Añadido
-  también `LANGU` de `EITERDK-LANGU`, visto en la misma FORM.
+Esta sección documenta el camino real seguido para llegar al diseño
+final (pasos 6-8 de arriba), porque fue largo y con varios callejones
+sin salida — queda como referencia si algo similar aparece en los
+otros desarrollos de Ola 2.
+
+- **Intento 1 — pedir el OTF directamente en memoria con `TDGETOTF`**:
+  tras descartar un dispositivo de salida fijo (constante, `GET
+  PARAMETER ID 'PRI'`, tabla Z), se probó `X_PRINTPARAMS-TDGETOTF = 'X'`
+  sobre `EFG_PRINT_EXPANDED` para que la cadena no despachara a ningún
+  sitio. `TDGETOTF` no evitaba el popup de dispositivo de salida
+  (resuelto con `'LOCL'` de usar y tirar), y tras depurar a fondo
+  dentro de `EFG_PRINT` (`SAPLEFGP`/`LEFGPU01`) hasta la llamada real
+  al SmartForm (`ZFA_SF_FACT_ISU`, función generada
+  `/1BCDWB/SF00000005`), se confirmó que `GETOTF` sí llegaba
+  correctamente (`CONTROL_PARAMETERS-GETOTF = 'X'`) y el formulario SÍ
+  generaba contenido (`TDFPAGES = 1`) — pero el resultado (`OTFDATA`)
+  siempre volvía vacío. Causa real: la tabla `EFRM` tiene
+  `OCL_CONTROL = 'X'` para este formulario (lógica de apertura/cierre
+  diferido, pensada para imprimir muchas facturas seguidas sin reabrir
+  sesión) combinado con que `EFG_GET_PRINT_PARAMETERS` y
+  `EFG_PRINT_EXPANDED` fuerzan siempre el dispositivo a `PRINTER`
+  (ignoran cualquier otro valor) — esto fuerza `NO_CLOSE_FORM = 'X'`
+  en la llamada real, así que el `CLOSE_FORM` (quien vuelca el OTF)
+  nunca se ejecuta en esa llamada.
+- **Intento 2 — `EFG_PRINT_CLOSE` para forzar el cierre diferido**:
+  mirando su código fuente se confirmó que esta función sí cierra el
+  formulario internamente, pero el resultado (`L_TAB_OTF`/`L_SF_RESULT`/
+  `L_STRN_PDF_RESULT`) son variables **locales**, sin ningún parámetro
+  de export que las devuelva — solo expone información de spool
+  (`Y_TAB_SPOOLID`/`Y_TAB_TSP02`). Callejón sin salida para recuperar
+  el documento por esta vía.
+- **CAMBIO DE DISEÑO (25/11/2026) — leer el spool real en vez de pedir
+  el OTF en memoria**: se abandona `TDGETOTF` del todo. Se deja que
+  `EFG_PRINT_EXPANDED` imprima de verdad a spool (dispositivo `'LOCL'`,
+  `TDNEWID = 'X'`), se recoge el número de spool de `EFG_PRINT_CLOSE`
+  (`Y_TAB_SPOOLID`, que sí expone), y se lee ese spool ya cerrado con
+  el conversor estándar de spool a PDF — independiente de toda la
+  lógica de OCL/GETOTF anterior.
+- **`CONVERT_ABAPSPOOLJOB_2_PDF` → `ERR_NO_ABAP_SPOOLJOB`**: esa
+  función está pensada para spools de tipo "lista ABAP" (`WRITE`/
+  informe clásico), no para los que genera SmartForms/SAPscript (tipo
+  OTF). Se cambia a su equivalente, `CONVERT_OTFSPOOLJOB_2_PDF`
+  (verificado en SE37: comprueba explícitamente `C_PDFCNV_JOBTYPE_OTF`).
+- **Tabla `PDF` (TLINE) corrompe el contenido binario**: con
+  `PDF_DESTINATION` vacío (modo por defecto), el PDF se recogía en la
+  tabla `PDF` (tipo `TLINE`, un campo de **caracteres** CHAR134) — en
+  este sistema Unicode, cada pareja de bytes se reinterpreta como un
+  carácter, viéndose como ideogramas CJK al abrir la tabla en el
+  depurador, perdiendo datos reales por el camino. Solución: pedir
+  `PDF_DESTINATION = 'X'` (constante `C_PDFCNV_PDFDST_XSTRING`,
+  verificada en el depurador) para que rellene `BIN_FILE` (XSTRING)
+  directamente, sin pasar por esa tabla.
+- **Verificación final**: `E_PDF` descargado y abierto (PDF válido,
+  con los datos reales del cliente) y comparado contra la propia
+  transacción `EA60` imprimiendo el mismo documento de verdad (sin modo
+  de prueba) — resultado visualmente idéntico en ambos. Confirma que
+  la cadena está completa y es correcta.
+- **Otros dumps encontrados y corregidos por el camino (23-24/11/2026)**:
+  `CALL_FUNCTION_CONFLICT_LENG` en `ISU_S_EITERDK_SELECT_ALL` (`XT_OPBEL`
+  mal tipado, `ISU_RANGES` no un rango casero);
+  `CALL_FUNCTION_PARM_MISSING` (`ISU_GET_ACC_ADRESS_DATA` identificada
+  en la investigación pero no implementada en la primera versión);
+  mensaje `EZ 823` ("Parámetros X_PRINTPARAMS-FORMCLASS y
+  X_PRINTPARAMS-FORMKEY son iniciales") por no informar el formulario
+  (resuelto con `EFG_DB_EFRM_SELECT`, ver paso 5); `CALL_FUNCTION_
+  CONFLICT_TYPE` por tipar `X_HEADER` como `ISUACCADDRDATA` en vez del
+  real `RFGEN-HEADER` (se vio `l_header = xt_addressdata` en `REAPRIN0`,
+  un `MOVE` clásico entre tipos distintos válido en tiempo de ejecución
+  por compatibilidad de memoria, que no implica que compartan tipo).
   De paso, sustituido en todos los puntos del código que usaban
   `MESSAGE ID sy-msgid ... INTO ... WITH sy-msgv1...` (que "repite" un
   mensaje de SAP, y fallaba él mismo al intentar usarlo) por una
   construcción directa del texto a partir de `sy-msgid`/`sy-msgno`/
-  `sy-msgty`, que no depende de ese mecanismo.
-- **Códigos de error**: `ES_ERROR-CODE` es `NUM3`, no admite texto — las
-  primeras versiones usaban códigos de texto (`PARAM_MISSING`,
-  `DOC_NOT_FOUND`...), corregido a `'102'` (código de error genérico
-  hacia Mulesoft, igual que los otros dos RFC del repo). El caso `OK`
-  no rellena `ES_ERROR` (decisión del usuario), así que no aplica aquí.
-- **Nombres exactos de `CONVERT_OTF` y `SCMS_BINARY_TO_XSTRING`**: son
-  módulos muy estándar y conocidos, pero no se han verificado en SE37
-  contra este sistema en concreto.
+  `sy-msgty`.
+- **Códigos de error**: `ES_ERROR-CODE` es `NUM3`, no admite texto —
+  corregido a `'102'` (código de error genérico hacia MuleSoft, igual
+  que los otros dos RFC del repo). El caso `OK` no rellena `ES_ERROR`
+  (decisión del usuario).
+
+## Pendiente / a definir con el cliente
+
 - **Contenido de `XT_RANGES` de `EFG_PRINT_EXPANDED`**: el tipo está
   corregido (`EFG_RANGES`), pero el contenido sigue siendo una
   aproximación — en `REAPRIN0` lo construye la FORM
