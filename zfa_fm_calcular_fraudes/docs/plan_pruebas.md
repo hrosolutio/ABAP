@@ -41,6 +41,7 @@ Parámetros comunes, salvo que se indique otra cosa:
 | PRUEBA040B | Periodicidad (`PER_AN_ELEC` a 0, tipo `06`) | `0112`, se podría facturar desde el 13.09.2024 |
 | PRUEBA028 | PDoc a `01` (gas, ATR `DOMD202403285546`, contrato 3000051281, 08.10–13.11.2024) | `0000` – 610000009005 / FE26390000002539 (cálculo 550000002631), 10,06 €; PDoc `00000000060009789492` de `02` a `01` |
 | PRUEBA041 | Tarifa Plana (gas, contrato 3000027739, 02.09–01.10.2024) | `0107`, `DESCARTE - ANOMALIA TP` |
+| (IA) | Varios cálculos facturando (contrato 3000098608, 13.08–26.09.2024, P1–P3, tipo `06`) | `0000` – 610000009037 / FE26390000002559 (cálculo 550000002655), 87,97 kWh, 16,25 € |
 | PRUEBA021 | Solo cálculo luz (`J424010929097`) | `0010` – sin factura; neto 12,08 + IVA `R1` 21 % 2,54 = 14,62 € (igual que PRUEBA013) |
 
 ## Pendiente (código desde el 29/10)
