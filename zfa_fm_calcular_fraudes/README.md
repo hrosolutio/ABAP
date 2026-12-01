@@ -119,7 +119,7 @@ docs/
 | `0106` | OK | Descarte: operando de reposición activo |
 | `0107` | OK | Descarte: Tarifa Plana |
 | `0108` | OK | Descarte: no hay cálculo para el periodo |
-| `0109` | OK | Descarte: el periodo abarca varios cálculos |
+| `0109` | — | (Sin uso desde el 01/12: el periodo puede abarcar varios cálculos) |
 | `0110` | OK | Descarte: empleado (`EANLH-TARIFTYP` `E_EMPLE`/`G_EMPLE`) |
 | `0111` | OK | Descarte: periodo totalmente caducado (antigüedad de `ZFA_T_CADUCIDAD`) |
 | `0112` | OK | Descarte: caducidad parcial o periodo más largo que la periodicidad (parciales, fase 2) |
@@ -132,6 +132,7 @@ docs/
 | `1006` | KO | El expediente ya está facturado |
 | `1007` | KO | Fecha desde posterior a fecha hasta |
 | `1008` | KO | Contrato con energía por periodos sin consumos P1-P6 |
+| `1009` | KO | Ya hay un fraude o anomalía facturado en el periodo (cálculo manual `ABRVORG 06`, `ORIGDOC 40/41`, sin anular) |
 | `2001` | KO | El cálculo original no tiene conceptos configurados |
 | `2002` | KO | Falta un dato para calcular (precio, concepto, factor IEE…) |
 | `2003` | KO | Error creando el cálculo manual |
@@ -163,9 +164,13 @@ que saber interpretarlos.
 3. **Validaciones de integridad**: cada descarte lanza su código `01xx`.
    Reposición (`ETTIFN` por instalación y operando) y Tarifa Plana (`EANLH`
    por tipo de tarifa) están hechas; el resto, TODO.
-4. **Cálculo original**: `ERCH` del contrato que solapa con el periodo, sin
-   anular ni simular. Si no hay ninguno, `0108`; si hay varios, `0109`
-   (el DF no dice qué hacer).
+4. **Cálculos originales**: todos los `ERCH` del contrato que solapan con el
+   periodo, sin anular, ni simular, ni manuales (`ABRVORG` ≠ `06`). Si no hay
+   ninguno, `0108`. Si hay un fraude o anomalía ya facturado en el periodo
+   (manual con `ORIGDOC 40/41` sin anular), `1009`. Con varios cálculos
+   (Aleix 01/12), el consumo se reparte por días entre ellos con los precios
+   de cada uno; descuentos e IEE/IEH se calculan por cálculo sobre su tramo;
+   el producto se toma una vez, del más reciente. Sale una sola factura.
 5. **Líneas del cálculo**: cada línea `ERCHZ` está repartida en
    `DBERCHZ1..8` con clave `BELNR` + `BELZEILE`. Se leen de forma dinámica
    (la que no exista en el release se salta) y se juntan en una `ERCHZ` por
@@ -409,12 +414,12 @@ activación real en el sistema es la que vale.
       vulnerable/esencial y qué bloqueo de contrato o cuenta contrato.
 - [x] ~~Operando de reposición~~: `E_REPOSICI` / `G_REPOSICI`. Falta: ¿basta con que exista o hay que mirar su valor? ¿`E_PLANA`/`G_PLANA` son todas las tarifas planas?
 - [ ] Que el flag de descarte se salta las validaciones de integridad.
-- [ ] Qué hacer si el periodo abarca varios cálculos (hoy se descarta).
+- [x] ~~Varios cálculos en el periodo~~: se usan todos (Aleix 01/12).
 - [ ] Base del IEE: antes o después de descuentos (hoy, después).
 - [ ] Cómo son los descuentos (hoy se asume que son en %).
-- [ ] Si un cálculo manual de fraude ya hecho (ABRVORG 06) en el mismo
-      periodo tiene que bloquear un segundo expediente (hoy da 0109 por
-      varios cálculos) o hay que excluirlo de la búsqueda del original.
+- [ ] Confirmar que un fraude o anomalía ya facturado en el periodo bloquea
+      otro expediente (`1009`). Los manuales se excluyen de la búsqueda del
+      original.
 - [x] ~~Tipo ATR / `ORIGDOC`~~: luz 06 anomalía / 11 fraude, gas AN / FR (Eliza 27/10). ¿Permuta (42)? Fuera por ahora.
 - [x] ~~Facturas apartadas por `ZCICLO`~~: Aleix quiere que salgan contabilizadas → las libera la RFC.
 - [ ] Clave de reconciliación para la facturación desde la RFC (hoy

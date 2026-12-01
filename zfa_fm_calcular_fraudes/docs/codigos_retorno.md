@@ -25,7 +25,6 @@ Para la IA. `EV_RESULTADO` = `OK` en los `0xxx` y `KO` en los `1xxx`/`2xxx`;
 | `0106` | DESCARTE - REPOSICION | Reposición en el periodo | Reenviar con `IV_FORZADO` |
 | `0107` | DESCARTE - ANOMALIA TP | Tarifa Plana | Tratamiento manual (fase 2) |
 | `0108` | — | No hay cálculo del periodo | Reintentar cuando exista |
-| `0109` | — | El periodo abarca varios cálculos | Tratamiento manual (parciales, fase 2) |
 | `0110` | DESCARTE - EMPLEADO | Contrato de empleado | Reenviar con `IV_FORZADO` |
 | `0111` | DESCARTE - CADUCADO | Periodo totalmente caducado | Reenviar con `IV_FORZADO` |
 | `0112` | — | Periodo caducado en parte o más largo que la periodicidad | Tratamiento manual (parciales, fase 2) |
@@ -42,6 +41,7 @@ Para la IA. `EV_RESULTADO` = `OK` en los `0xxx` y `KO` en los `1xxx`/`2xxx`;
 | `1006` | Expediente ya facturado | No reenviar |
 | `1007` | Fecha desde posterior a fecha hasta | Corregir y reenviar |
 | `1008` | Contrato con energía por periodos y sin consumos P1–P6 | Enviar P1–P6 |
+| `1009` | Ya hay un fraude o anomalía facturado en ese periodo | No reenviar; revisar si hay que anular el anterior |
 
 ## Errores técnicos en SAP
 

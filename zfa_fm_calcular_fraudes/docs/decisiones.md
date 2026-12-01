@@ -4,6 +4,13 @@
 
 Se elimina `IV_ID_PROCESO_ATR`: solo se comprobaba que viniera informado.
 
+## Varios cálculos en el periodo (Aleix, 01/12/2026)
+
+No es descarte (fuera el `0109`). Se usan todos los cálculos que solapan: el
+consumo se reparte por días con los precios de cada uno; descuentos e
+IEE/IEH, por cálculo; una sola factura. Los cálculos manuales no cuentan
+como original y un fraude/anomalía ya facturado en el periodo da `1009`.
+
 ## Modo del solo cálculo (Eliza, 19/11/2026)
 
 `0010` (solo cálculo) → `FACTURACION PARCIAL`; los códigos con factura

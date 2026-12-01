@@ -22,7 +22,8 @@ Hoy funciona lo segundo sin desarrollo adicional.
 ## Parciales (dentro del periodo AN/FR)
 
 Ninguno implementado (Aleix 12/11: solo totales). Hoy:
-- Varios productos / tarifas en el periodo → varios cálculos → `0109`.
+- Varios productos / tarifas en el periodo → varios cálculos: desde el
+  01/12 se usan todos y sale una factura con los precios de cada tramo.
 - El resto (parcialmente caducado, empleado, reposición, vigencia,
   varios titulares) → descarte del caso completo o lo resuelve la IA.
 - Diferencia de consumo ATR vs expediente → la IA (Aleix 26/10). Facturar

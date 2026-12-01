@@ -5,7 +5,7 @@
 *   1. Validaciones de entrada               -> KO 1xxx
 *   2. Indicador de forzado                  -> factura a 0 (EREPOS/GREPOS)
 *   3. Validaciones de integridad            -> OK 01xx (descarte)
-*   4. Cálculo original del periodo          -> OK 0108/0109 si no hay uno
+*   4. Cálculos originales del periodo       -> OK 0108 si no hay ninguno
 *   5. Importes según luz / gas              -> KO 2002 si falta algo
 *   6. Cálculo manual + factura              -> KO 2003/2004
 *
@@ -64,6 +64,8 @@ CLASS zcl_fa_calculo_fraudes DEFINITION
       " Línea de cálculo: tanto las leídas del cálculo original como las
       " que se generan para el cálculo manual
       BEGIN OF ty_linea,
+        " Cálculo original de la línea: el periodo puede abarcar varios
+        belnr    TYPE erch-belnr,
         belzeile TYPE dberchz1-belzeile,
         belzart  TYPE dberchz1-belzart,
         tipo     TYPE char2,
@@ -81,6 +83,8 @@ CLASS zcl_fa_calculo_fraudes DEFINITION
         begabrpe TYPE erch-begabrpe,
         endabrpe TYPE erch-endabrpe,
       END OF ty_calculo,
+      ty_t_calculos TYPE STANDARD TABLE OF ty_calculo WITH DEFAULT KEY,
+      ty_t_belnr    TYPE STANDARD TABLE OF erch-belnr WITH DEFAULT KEY,
 
       BEGIN OF ty_ever,
         anlage      TYPE ever-anlage,
@@ -266,8 +270,8 @@ CLASS zcl_fa_calculo_fraudes DEFINITION
       RETURNING VALUE(rt_lineas) TYPE ty_t_linea
       RAISING   zcx_fa_fraudes.
 
-    METHODS buscar_calculo_original
-      RETURNING VALUE(rs_calculo) TYPE ty_calculo
+    METHODS buscar_calculos_originales
+      RETURNING VALUE(rt_calculos) TYPE ty_t_calculos
       RAISING   zcx_fa_fraudes.
 
     METHODS leer_lineas_calculo
@@ -366,6 +370,14 @@ CLASS zcl_fa_calculo_fraudes DEFINITION
     METHODS registrar_log
       IMPORTING is_resultado TYPE ty_resultado.
 
+    CLASS-METHODS calculos_de
+      IMPORTING it_lineas        TYPE ty_t_linea
+      RETURNING VALUE(rt_belnrs) TYPE ty_t_belnr.
+
+    CLASS-METHODS informativas
+      IMPORTING it_original      TYPE ty_t_linea
+      RETURNING VALUE(rt_lineas) TYPE ty_t_linea.
+
     CLASS-METHODS lineas_tipo
       IMPORTING it_lineas        TYPE ty_t_linea
                 iv_tipo          TYPE char2
@@ -408,7 +420,7 @@ CLASS zcl_fa_calculo_fraudes IMPLEMENTATION.
 
     " Modo de facturación según el resultado
     " NO TITULAR lo detecta la IA (Aleix 12/11). Los descartes que no
-    " están en la lista de la IA (0101, 0102, 0105, 0108, 0109, 0112) van
+    " están en la lista de la IA (0101, 0102, 0105, 0108, 0112) van
     " sin modo
     rs_resultado-modo = SWITCH #( rs_resultado-codigo
                           WHEN '0000' OR '0001' OR '0003' OR '0004' THEN gc_modo_total
@@ -428,8 +440,8 @@ CLASS zcl_fa_calculo_fraudes IMPLEMENTATION.
 
   METHOD procesar.
 
-    DATA: ls_calculo  TYPE ty_calculo,
-          lt_original TYPE ty_t_linea,
+    DATA: lt_original TYPE ty_t_linea,
+          lt_calculo  TYPE ty_t_linea,
           lt_lineas   TYPE ty_t_linea,
           lv_waers    TYPE waers.
 
@@ -445,8 +457,13 @@ CLASS zcl_fa_calculo_fraudes IMPLEMENTATION.
     ELSE.
       validar_integridad( ).
 
-      ls_calculo  = buscar_calculo_original( ).
-      lt_original = leer_lineas_calculo( ls_calculo-belnr ).
+      " Todos los cálculos que solapan con el periodo: cada tramo se
+      " factura con los precios de su cálculo
+      DATA(lt_calculos) = buscar_calculos_originales( ).
+      LOOP AT lt_calculos INTO DATA(ls_calculo).
+        lt_calculo = leer_lineas_calculo( ls_calculo-belnr ).
+        APPEND LINES OF lt_calculo TO lt_original.
+      ENDLOOP.
 
       CASE mv_sparte.
         WHEN gc_sparte_luz.
@@ -990,13 +1007,29 @@ CLASS zcl_fa_calculo_fraudes IMPLEMENTATION.
   ENDMETHOD.
 
 
-  METHOD buscar_calculo_original.
+  METHOD buscar_calculos_originales.
 
-    DATA lt_calculos TYPE STANDARD TABLE OF ty_calculo WITH DEFAULT KEY.
+    " Un fraude o anomalía ya facturado en el periodo (cálculo manual sin
+    " anular) no se vuelve a facturar con otro expediente
+    SELECT SINGLE belnr
+      FROM erch
+      WHERE vertrag     = @ms_entrada-contrato
+        AND begabrpe   <= @ms_entrada-fecha_hasta
+        AND endabrpe   >= @ms_entrada-fecha_desde
+        AND stornodat   = '00000000'
+        AND simulation  = @space
+        AND abrvorg     = @gc_abrvorg_manual
+        AND origdoc    IN ( @gc_origdoc_fraude, @gc_origdoc_averia )
+      INTO @DATA(lv_ya_facturado).
+    IF sy-subrc = 0.
+      RAISE EXCEPTION TYPE zcx_fa_fraudes
+        EXPORTING codigo = '1009'
+                  texto  = |Ya hay un fraude o anomalía facturado en el periodo (cálculo { lv_ya_facturado })|.
+    ENDIF.
 
-    " Cálculos reales (ni simulados ni anulados) que solapan con el periodo
-    " TODO verificar en SE11 los campos de ERCH y si hay que filtrar por
-    " tipo de cálculo (ABRVORG)
+    " Cálculos de facturación (ni manuales, ni simulados, ni anulados) que
+    " solapan con el periodo. Si son varios, se usan todos (Aleix 01/12:
+    " no es descarte)
     SELECT belnr, begabrpe, endabrpe
       FROM erch
       WHERE vertrag     = @ms_entrada-contrato
@@ -1004,22 +1037,15 @@ CLASS zcl_fa_calculo_fraudes IMPLEMENTATION.
         AND endabrpe   >= @ms_entrada-fecha_desde
         AND stornodat   = '00000000'
         AND simulation  = @space
-      INTO TABLE @lt_calculos.
+        AND abrvorg    <> @gc_abrvorg_manual
+      ORDER BY begabrpe
+      INTO TABLE @rt_calculos.
 
-    CASE lines( lt_calculos ).
-      WHEN 0.
-        RAISE EXCEPTION TYPE zcx_fa_fraudes
-          EXPORTING codigo = '0108'
-                    texto  = 'Descarte: no hay cálculo para el periodo'.
-      WHEN 1.
-        rs_calculo = lt_calculos[ 1 ].
-      WHEN OTHERS.
-        " TODO el DF no dice qué hacer si el periodo cruza varios
-        " cálculos. De momento se descarta.
-        RAISE EXCEPTION TYPE zcx_fa_fraudes
-          EXPORTING codigo = '0109'
-                    texto  = 'Descarte: el periodo abarca varios cálculos'.
-    ENDCASE.
+    IF rt_calculos IS INITIAL.
+      RAISE EXCEPTION TYPE zcx_fa_fraudes
+        EXPORTING codigo = '0108'
+                  texto  = 'Descarte: no hay cálculo para el periodo'.
+    ENDIF.
 
   ENDMETHOD.
 
@@ -1109,12 +1135,14 @@ CLASS zcl_fa_calculo_fraudes IMPLEMENTATION.
 
     FIELD-SYMBOLS <ls_erchz> TYPE erchz.
 
-    mt_erchz_original = leer_erchz( iv_belnr ).
+    " Se acumulan las de todos los cálculos leídos (clave BELNR + BELZEILE)
+    DATA(lt_erchz) = leer_erchz( iv_belnr ).
+    APPEND LINES OF lt_erchz TO mt_erchz_original.
 
     " Solo interesan las líneas cuyo concepto está en ZFA_FRAUD_CONC.
     " Cantidad en I_ABRMENGE, precio unitario en PREISBTR e importe en
     " NETTOBTR (DBERCHZ3), comprobado con cálculos reales.
-    LOOP AT mt_erchz_original ASSIGNING <ls_erchz>.
+    LOOP AT lt_erchz ASSIGNING <ls_erchz>.
       READ TABLE mt_conceptos INTO DATA(ls_concepto)
         WITH KEY belzart = <ls_erchz>-belzart.
       CHECK sy-subrc = 0.
@@ -1123,7 +1151,8 @@ CLASS zcl_fa_calculo_fraudes IMPLEMENTATION.
       " negativa (operación 21xx): no son el cálculo que vale
       CHECK <ls_erchz>-i_abrmenge >= 0 OR ls_concepto-tipo = gc_tipo_descuento.
 
-      ls_linea = VALUE #( belzeile = <ls_erchz>-belzeile
+      ls_linea = VALUE #( belnr    = iv_belnr
+                          belzeile = <ls_erchz>-belzeile
                           belzart  = <ls_erchz>-belzart
                           tipo     = ls_concepto-tipo
                           periodo  = ls_concepto-periodo
@@ -1156,7 +1185,12 @@ CLASS zcl_fa_calculo_fraudes IMPLEMENTATION.
           lt_consumos  TYPE STANDARD TABLE OF ty_consumo_periodo WITH DEFAULT KEY,
           lt_aux       TYPE ty_t_linea,
           ls_iee       TYPE ty_linea,
+          lt_nueva     TYPE ty_t_linea,
+          lt_belnrs    TYPE ty_t_belnr,
+          lt_orig_calc TYPE ty_t_linea,
+          lt_nueva_calc TYPE ty_t_linea,
           lv_consumo   TYPE ty_cantidad,
+          lv_consumo_calc TYPE ty_cantidad,
           lv_base      TYPE ty_importe,
           lv_hay_datos TYPE abap_bool.
 
@@ -1203,24 +1237,35 @@ CLASS zcl_fa_calculo_fraudes IMPLEMENTATION.
       ENDIF.
     ENDIF.
 
-    " Descuentos sobre la energía activa
-    lt_aux = aplicar_descuentos(
-               it_descuentos    = lineas_tipo( it_lineas = it_original iv_tipo = gc_tipo_descuento )
-               iv_base_original = sumar_importes( lt_energia )
-               iv_base_nueva    = sumar_importes( rt_lineas ) ).
-    APPEND LINES OF lt_aux TO rt_lineas.
-
-    " IEE sobre energía neta de descuentos
+    " Descuentos e IEE, por cálculo: cada uno sobre su tramo de energía y
+    " con su % (el IEE cambió varias veces en 2024)
     " TODO confirmar con Aleix si la base del IEE va antes o después de
     " descuentos
-    lv_base = sumar_importes( rt_lineas ).
-    ls_iee  = calcular_iee( it_original = it_original
-                            iv_base     = lv_base
-                            iv_consumo  = lv_consumo ).
-    APPEND ls_iee TO rt_lineas.
+    lt_nueva   = rt_lineas.
+    lt_belnrs  = calculos_de( it_original ).
+    LOOP AT lt_belnrs INTO DATA(lv_belnr).
+      lt_orig_calc  = VALUE #( FOR ls_o IN it_original WHERE ( belnr = lv_belnr ) ( ls_o ) ).
+      lt_nueva_calc = VALUE #( FOR ls_n IN lt_nueva WHERE ( belnr = lv_belnr ) ( ls_n ) ).
+      CHECK lt_nueva_calc IS NOT INITIAL.
 
-    " Líneas informativas del original (producto, etc.)
-    lt_aux = lineas_tipo( it_lineas = it_original iv_tipo = gc_tipo_informativa ).
+      lt_aux = aplicar_descuentos(
+                 it_descuentos    = lineas_tipo( it_lineas = lt_orig_calc iv_tipo = gc_tipo_descuento )
+                 iv_base_original = sumar_importes( lineas_tipo( it_lineas = lt_orig_calc
+                                                                 iv_tipo   = gc_tipo_energia ) )
+                 iv_base_nueva    = sumar_importes( lt_nueva_calc ) ).
+      APPEND LINES OF lt_aux TO rt_lineas.
+
+      lv_base = sumar_importes( lt_nueva_calc ) + sumar_importes( lt_aux ).
+      lv_consumo_calc = REDUCE #( INIT lv_c TYPE ty_cantidad
+                                  FOR ls_c IN lt_nueva_calc NEXT lv_c = lv_c + ls_c-cantidad ).
+      ls_iee  = calcular_iee( it_original = lt_orig_calc
+                              iv_base     = lv_base
+                              iv_consumo  = lv_consumo_calc ).
+      APPEND ls_iee TO rt_lineas.
+    ENDLOOP.
+
+    " Líneas informativas (producto, etc.), una vez y del último cálculo
+    lt_aux = informativas( it_original ).
     APPEND LINES OF lt_aux TO rt_lineas.
 
     " Potencia mayor a importe 0, solo para que pinte bien la factura
@@ -1235,7 +1280,12 @@ CLASS zcl_fa_calculo_fraudes IMPLEMENTATION.
     DATA: lt_term_variable TYPE ty_t_linea,
           lt_aux           TYPE ty_t_linea,
           lt_atr           TYPE ty_t_concepto_atr,
+          lt_nueva         TYPE ty_t_linea,
+          lt_belnrs        TYPE ty_t_belnr,
+          lt_orig_calc     TYPE ty_t_linea,
+          lt_nueva_calc    TYPE ty_t_linea,
           lv_consumo       TYPE ty_cantidad,
+          lv_consumo_calc  TYPE ty_cantidad,
           ls_linea         TYPE ty_linea.
 
     lt_term_variable = lineas_tipo( it_lineas = it_original iv_tipo = gc_tipo_term_variable ).
@@ -1251,34 +1301,46 @@ CLASS zcl_fa_calculo_fraudes IMPLEMENTATION.
     rt_lineas = prorratear( iv_consumo    = lv_consumo
                             it_fracciones = lt_term_variable ).
 
-    " Descuentos sobre el término variable
-    lt_aux = aplicar_descuentos(
-               it_descuentos    = lineas_tipo( it_lineas = it_original iv_tipo = gc_tipo_descuento )
-               iv_base_original = sumar_importes( lt_term_variable )
-               iv_base_nueva    = sumar_importes( rt_lineas ) ).
-    APPEND LINES OF lt_aux TO rt_lineas.
+    " Descuentos e impuesto de hidrocarburos, por cálculo: cada uno sobre
+    " su tramo de término variable y con su precio
+    lt_nueva  = rt_lineas.
+    lt_belnrs = calculos_de( it_original ).
+    LOOP AT lt_belnrs INTO DATA(lv_belnr).
+      lt_orig_calc  = VALUE #( FOR ls_o IN it_original WHERE ( belnr = lv_belnr ) ( ls_o ) ).
+      lt_nueva_calc = VALUE #( FOR ls_n IN lt_nueva WHERE ( belnr = lv_belnr ) ( ls_n ) ).
+      CHECK lt_nueva_calc IS NOT INITIAL.
 
-    " Impuesto de hidrocarburos: precio del propio cálculo original, que es
-    " el vigente a su fecha de creación
-    " TODO si el original no lo lleva, buscar el precio por fecha
-    READ TABLE it_original INTO DATA(ls_hidrocarb) WITH KEY tipo = gc_tipo_hidrocarb.
-    IF sy-subrc <> 0.
-      RAISE EXCEPTION TYPE zcx_fa_fraudes
-        EXPORTING codigo = '2002'
-                  texto  = 'El cálculo original no tiene impuesto de hidrocarburos'.
-    ENDIF.
+      lt_aux = aplicar_descuentos(
+                 it_descuentos    = lineas_tipo( it_lineas = lt_orig_calc iv_tipo = gc_tipo_descuento )
+                 iv_base_original = sumar_importes( lineas_tipo( it_lineas = lt_orig_calc
+                                                                 iv_tipo   = gc_tipo_term_variable ) )
+                 iv_base_nueva    = sumar_importes( lt_nueva_calc ) ).
+      APPEND LINES OF lt_aux TO rt_lineas.
 
-    CLEAR ls_linea.
-    ls_linea-belzeile = ls_hidrocarb-belzeile.
-    ls_linea-belzart  = ls_hidrocarb-belzart.
-    ls_linea-tipo     = gc_tipo_hidrocarb.
-    ls_linea-cantidad = lv_consumo.
-    ls_linea-precio   = ls_hidrocarb-precio.
-    ls_linea-importe  = lv_consumo * ls_hidrocarb-precio.
-    APPEND ls_linea TO rt_lineas.
+      " Precio del propio cálculo original, el vigente a su fecha
+      " TODO si el original no lo lleva, buscar el precio por fecha
+      READ TABLE lt_orig_calc INTO DATA(ls_hidrocarb) WITH KEY tipo = gc_tipo_hidrocarb.
+      IF sy-subrc <> 0.
+        RAISE EXCEPTION TYPE zcx_fa_fraudes
+          EXPORTING codigo = '2002'
+                    texto  = |El cálculo { lv_belnr } no tiene impuesto de hidrocarburos|.
+      ENDIF.
 
-    " Líneas informativas del original (producto, etc.)
-    lt_aux = lineas_tipo( it_lineas = it_original iv_tipo = gc_tipo_informativa ).
+      lv_consumo_calc = REDUCE #( INIT lv_c TYPE ty_cantidad
+                                  FOR ls_c IN lt_nueva_calc NEXT lv_c = lv_c + ls_c-cantidad ).
+      CLEAR ls_linea.
+      ls_linea-belnr    = ls_hidrocarb-belnr.
+      ls_linea-belzeile = ls_hidrocarb-belzeile.
+      ls_linea-belzart  = ls_hidrocarb-belzart.
+      ls_linea-tipo     = gc_tipo_hidrocarb.
+      ls_linea-cantidad = lv_consumo_calc.
+      ls_linea-precio   = ls_hidrocarb-precio.
+      ls_linea-importe  = lv_consumo_calc * ls_hidrocarb-precio.
+      APPEND ls_linea TO rt_lineas.
+    ENDLOOP.
+
+    " Líneas informativas (producto, etc.), una vez y del último cálculo
+    lt_aux = informativas( it_original ).
     APPEND LINES OF lt_aux TO rt_lineas.
 
     " Conceptos 1923 / 1924 de la factura ATR -> PGINTR / PGIRAP
@@ -1451,9 +1513,12 @@ CLASS zcl_fa_calculo_fraudes IMPLEMENTATION.
     IF ls_iee-precio <> 0.
       lv_factor = ls_iee-precio.
     ELSE.
-      lv_base_orig = sumar_importes( lineas_tipo( it_lineas = it_original iv_tipo = gc_tipo_energia ) )
-                   + sumar_importes( lineas_tipo( it_lineas = it_original iv_tipo = gc_tipo_potencia ) )
-                   + sumar_importes( lineas_tipo( it_lineas = it_original iv_tipo = gc_tipo_base_iee ) ).
+      " Solo las líneas del cálculo de la línea de IEE
+      DATA(lt_mismo_calculo) = VALUE ty_t_linea( FOR ls_orig IN it_original
+                                                 WHERE ( belnr = ls_iee-belnr ) ( ls_orig ) ).
+      lv_base_orig = sumar_importes( lineas_tipo( it_lineas = lt_mismo_calculo iv_tipo = gc_tipo_energia ) )
+                   + sumar_importes( lineas_tipo( it_lineas = lt_mismo_calculo iv_tipo = gc_tipo_potencia ) )
+                   + sumar_importes( lineas_tipo( it_lineas = lt_mismo_calculo iv_tipo = gc_tipo_base_iee ) ).
       IF lv_base_orig = 0.
         RAISE EXCEPTION TYPE zcx_fa_fraudes
           EXPORTING codigo = '2002'
@@ -1470,12 +1535,14 @@ CLASS zcl_fa_calculo_fraudes IMPLEMENTATION.
     " en los cálculos reales: la línea de IEE solo lleva importe y la de
     " mínimo lleva kWh x 0,001 EUR.
     IF lv_importe_pct >= lv_importe_min.
+      rs_linea-belnr    = ls_iee-belnr.
       rs_linea-belzeile = ls_iee-belzeile.
       rs_linea-belzart  = ls_iee-belzart.
       rs_linea-tipo     = gc_tipo_iee.
       rs_linea-importe  = lv_importe_pct.
     ELSE.
       IF lv_hay_min = abap_true.
+        rs_linea-belnr    = ls_iee_min-belnr.
         rs_linea-belzeile = ls_iee_min-belzeile.
         rs_linea-belzart  = ls_iee_min-belzart.
       ELSE.
@@ -1622,7 +1689,8 @@ CLASS zcl_fa_calculo_fraudes IMPLEMENTATION.
       CLEAR ls_erchz.
       IF ls_linea-belzeile IS NOT INITIAL.
         READ TABLE mt_erchz_original INTO ls_erchz
-          WITH KEY belzeile = ls_linea-belzeile.
+          WITH KEY belnr    = ls_linea-belnr
+                   belzeile = ls_linea-belzeile.
       ELSE.
         " Línea sin original (EREPOS/GREPOS, mínimo del IEE...): plantilla
         " de una línea real del concepto, con el tipo de tarifa del contrato
@@ -1996,7 +2064,8 @@ CLASS zcl_fa_calculo_fraudes IMPLEMENTATION.
 
       LOOP AT it_lineas INTO DATA(ls_linea) WHERE cantidad > 10.
         CHECK ls_linea-belzart(5) = 'EPOTP'.
-        READ TABLE mt_erchz_original INTO ls_erchz WITH KEY belzeile = ls_linea-belzeile.
+        READ TABLE mt_erchz_original INTO ls_erchz
+          WITH KEY belnr = ls_linea-belnr belzeile = ls_linea-belzeile.
         IF sy-subrc = 0 AND ls_erchz-buchrel = abap_true.
           lv_cond1 = 'N'.
           EXIT.
@@ -2029,7 +2098,8 @@ CLASS zcl_fa_calculo_fraudes IMPLEMENTATION.
         INTO @lv_natpers.
       lv_cond3 = COND #( WHEN lv_natpers = abap_true THEN 'S' ELSE 'N' ).
       LOOP AT it_lineas INTO ls_linea WHERE belzart = 'ECNAE' OR belzart = 'GCNAE'.
-        READ TABLE mt_erchz_original INTO ls_erchz_cnae WITH KEY belzeile = ls_linea-belzeile.
+        READ TABLE mt_erchz_original INTO ls_erchz_cnae
+          WITH KEY belnr = ls_linea-belnr belzeile = ls_linea-belzeile.
         IF sy-subrc = 0 AND ls_erchz_cnae-ztext IS NOT INITIAL.
           lv_cnae = condense( CONV string( ls_erchz_cnae-ztext ) ).
           lv_cond3 = COND #( WHEN lv_cnae = '9810' OR lv_cnae = '9820' THEN 'S' ELSE 'N' ).
@@ -2041,7 +2111,8 @@ CLASS zcl_fa_calculo_fraudes IMPLEMENTATION.
     LOOP AT it_lineas INTO ls_linea.
       CLEAR: ls_erchz, lv_mwskz.
       IF ls_linea-belzeile IS NOT INITIAL.
-        READ TABLE mt_erchz_original INTO ls_erchz WITH KEY belzeile = ls_linea-belzeile.
+        READ TABLE mt_erchz_original INTO ls_erchz
+          WITH KEY belnr = ls_linea-belnr belzeile = ls_linea-belzeile.
       ELSE.
         ls_erchz = plantilla_linea( ls_linea-belzart ).
       ENDIF.
@@ -2262,6 +2333,26 @@ CLASS zcl_fa_calculo_fraudes IMPLEMENTATION.
     ENDIF.
     COMMIT WORK AND WAIT.
 
+  ENDMETHOD.
+
+
+  METHOD calculos_de.
+    " Cálculos originales distintos de las líneas, en el orden en que vienen
+    LOOP AT it_lineas INTO DATA(ls_linea).
+      READ TABLE rt_belnrs TRANSPORTING NO FIELDS WITH KEY table_line = ls_linea-belnr.
+      IF sy-subrc <> 0.
+        APPEND ls_linea-belnr TO rt_belnrs.
+      ENDIF.
+    ENDLOOP.
+  ENDMETHOD.
+
+
+  METHOD informativas.
+    " Producto y demás líneas informativas: una por concepto, la del
+    " cálculo más reciente
+    rt_lineas = lineas_tipo( it_lineas = it_original iv_tipo = gc_tipo_informativa ).
+    SORT rt_lineas BY belzart ASCENDING bis DESCENDING.
+    DELETE ADJACENT DUPLICATES FROM rt_lineas COMPARING belzart.
   ENDMETHOD.
 
 
