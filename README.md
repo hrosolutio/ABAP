@@ -6,8 +6,12 @@ con su propio código fuente, documentación y README de instalación.
 
 ## Desarrollos
 
+Esta rama (`claude/sap-wave2-service-estimates-3q1ptz`) contiene solo
+los desarrollos de **Ola 2** (estimaciones y construcción de los
+nuevos servicios RFC pedidos por Diego). Los desarrollos de otras
+olas/proyectos viven en sus propias ramas, no en esta.
+
 | Carpeta | Descripción |
 |---|---|
-| [`zfi_fm_paylot_reverse/`](zfi_fm_paylot_reverse/README.md) | RFC `ZFI_FM_PAYLOT_REVERSE`: anulación de transferencias contabilizadas en SAP (FI-CA), proceso `CDI_11_03` |
-| [`zfi_fm_payment_lot_clarify2/`](zfi_fm_payment_lot_clarify2/README.md) | RFC `ZFI_FM_PAYMENT_LOT_CLARIFY2`: clarificación de transferencias pendientes en SAP (FI-CA) — **prueba end-to-end real superada** |
-| [`zfi_fm_invoice_reprint/`](zfi_fm_invoice_reprint/README.md) | RFC `ZFI_FM_INVOICE_REPRINT`: duplicado de factura en SAP (EA60), Ola 2 `SAP_ATC_007` — sin DF de origen, primera versión sin probar |
+| [`zfi_fm_invoice_reprint/`](zfi_fm_invoice_reprint/README.md) | RFC `ZFI_FM_INVOICE_REPRINT`: duplicado de factura en SAP (EA60), Ola 2 `SAP_ATC_007` — **validado en QA** |
+| [`zfi_fm_billing_execute/`](zfi_fm_billing_execute/README.md) | RFC `ZFI_FM_BILLING_EXECUTE`: ejecutar cálculo en SAP (EA00), Ola 2 `SAP_ATC_0051` — en investigación, sin código todavía |
