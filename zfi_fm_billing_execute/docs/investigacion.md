@@ -28,9 +28,43 @@ Investigación empezada antes de aparcarla para centrarnos en probar
   cómo afecta exactamente a la réplica del comportamiento estándar en
   el RFC.
 
+## Árbol de despacho de PROCESS_BILL_SELECTION (01/12/2026)
+
+Confirmado con el código real de la FORM: hay dos ejes que se
+combinan, mucho más complejo que el árbol de EA60:
+
+1. **Modo**: facturación/disparo real (`EBISID-BITRIGRAD` o
+   `EBISID-SIMMTRAD`) vs. simulación pura (`EBISID-SIMOTRAD`) vs.
+   "bigcheck" (validación, `BIGCHECKALL`, se ejecuta siempre al final
+   para todos los modos).
+2. **Ámbito de selección**: por contrato (`EBISID-VERTRAGRAD`), por
+   instalación (`EBISID-ANLAGERAD`), por cuenta contrato
+   (`EBISID-ACCOUNTRAD`), o por porción/selección de disparo
+   (`EBISID-PORTIONRAD` + `EBISID-PORTION`, o `EBISID-TRIGSELRAD` +
+   `IETRG_SELECTION`).
+
+Cada combinación llama a una FORM distinta:
+- Modo real: `CONTRACTBILLCONTRACTSIM` / `INSTALLBILLINSTALLSIM` /
+  `ACCBILLACCSIM` / `PORTIONBILLPORTIONSIM`.
+- Modo simulación pura: `CONTRACTSIMULATION` / `INSTALLATIONSIM` /
+  `ACCSIM` / `PORTIONSIM`.
+
+Antes de esto, `DATA_COLLECTION` hace la selección real de contratos
+(tabla `IEVER`) a partir de los criterios de `EBISID` — todavía no se
+ha visto su código.
+
+## DECISIÓN DE ALCANCE (01/12/2026)
+
+Sin DF ni contexto de Diego que indique otra cosa, se decide acotar
+esta primera versión del RFC a **un único camino**: cálculo real de
+**un contrato concreto** (`VERTRAG`), no simulación ni los otros
+ámbitos de selección (instalación/cuenta/porción). Esto corresponde a
+`EBISID-VERTRAGRAD = 'X'` + modo facturación/disparo real → FORM
+**`CONTRACTBILLCONTRACTSIM`**.
+
 ## Pendiente / siguiente paso
 
-- Releer (o repegar) el código de `PROCESS_BILL_SELECTION` para
-  localizar la cadena real de módulos de función estándar que ejecutan
-  el cálculo de facturación, igual que se hizo con `REAPRIN0` para
-  EA60.
+- Ver el código de `DATA_COLLECTION` (selección del contrato a partir
+  de los criterios de `EBISID`).
+- Ver el código de `CONTRACTBILLCONTRACTSIM` (cadena real de módulos
+  de función estándar que ejecutan el cálculo para un contrato).
