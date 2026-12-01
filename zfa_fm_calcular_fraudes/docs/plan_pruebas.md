@@ -56,7 +56,7 @@ Parámetros comunes, salvo que se indique otra cosa:
 | 25 | Gas fraude | gas, tipo `FR` | `0000`, `ORIGDOC = 40` | ✓ |
 | 26 | Solo cálculo a 0 | `IV_FORZADO = X`, `IV_SOLO_CALCULO = X` | `0010`, líneas `EREPOS` + `EPROD` a 0 | ✓ |
 | 28 | PDoc a `01` | Gas: factura ATR `DOMD202403285171` (PDoc `00000000060009789418` en `02`), instalación 6100231740, 12.10.2024–13.11.2024, tipo `FR`, facturando. Reserva: `DOMD202403285546` / 6100038968 / 21.11–06.12.2024 | `0000` y `EIDESWTDOC-STATUS = 01`. Con las facturas de consumo (PDoc ya en `01`) no cambia nada | ✓ |
-| 29 | Varios cálculos | Luz `ES0021000012924996EM0F`, contrato 3000098608, 13.08–26.09.2024, P1–P3, tipo `06`, solo cálculo (expediente 1045835 de la IA) | `0010`, energía repartida entre los cálculos y un IEE por cálculo | |
+| 29 | Varios cálculos | Luz `ES0021000012924996EM0F`, contrato 3000098608, 13.08–26.09.2024, P1–P3, tipo `06`, solo cálculo (expediente 1045835 de la IA) | `0010`, energía repartida entre los cálculos y un IEE por cálculo | ✓ |
 | 29b | Fraude ya facturado en el periodo | Repetir la 20 con otro expediente sin anular la factura | `1009` | |
 | 27 | Expediente repetido | repetir el de la prueba 20 | `1006` | ✓ |
 
