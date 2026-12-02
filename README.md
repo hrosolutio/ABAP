@@ -14,4 +14,4 @@ olas/proyectos viven en sus propias ramas, no en esta.
 | Carpeta | Descripción |
 |---|---|
 | [`zfi_fm_invoice_reprint/`](zfi_fm_invoice_reprint/README.md) | RFC `ZFI_FM_INVOICE_REPRINT`: duplicado de factura en SAP (EA60), Ola 2 `SAP_ATC_007` — **validado en QA** |
-| [`zfi_fm_billing_execute/`](zfi_fm_billing_execute/README.md) | RFC `ZFI_FM_BILLING_EXECUTE`: ejecutar cálculo en SAP (EA00), Ola 2 `SAP_ATC_0051` — en investigación, sin código todavía |
+| [`zfi_fm_billing_execute/`](zfi_fm_billing_execute/README.md) | RFC `ZFI_FM_BILLING_EXECUTE`: ejecutar cálculo en SAP (EA00), Ola 2 `SAP_ATC_0051` — primera versión, sin probar |

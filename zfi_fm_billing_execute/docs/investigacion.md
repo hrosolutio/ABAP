@@ -62,9 +62,78 @@ esta primera versión del RFC a **un único camino**: cálculo real de
 `EBISID-VERTRAGRAD = 'X'` + modo facturación/disparo real → FORM
 **`CONTRACTBILLCONTRACTSIM`**.
 
-## Pendiente / siguiente paso
+## DATA_COLLECTION (camino EBISID-VERTRAGRAD) — 01/12/2026
 
-- Ver el código de `DATA_COLLECTION` (selección del contrato a partir
-  de los criterios de `EBISID`).
-- Ver el código de `CONTRACTBILLCONTRACTSIM` (cadena real de módulos
-  de función estándar que ejecutan el cálculo para un contrato).
+Para nuestro camino (`VERTRAGRAD` + `VERTRAG` informado), la selección
+es simple: `ISU_DB_EVER_SINGLE` (`X_ACTUAL = 'X'`) para leer el
+contrato. Pero hay filtros **comunes** que se aplican después,
+independientemente del camino de selección, y que sí aplican a modo
+facturación real (no bigcheck, no simulación pura):
+- Se elimina el contrato si no tiene `ANLAGE` (instalación).
+- Se elimina el contrato si `EVER-BILLFINIT` (fin técnico de
+  facturación) no está vacío.
+- Hay un `CALL CUSTOMER-FUNCTION '002'` (user-exit) que no se sabe si
+  está implementado — no replicado en esta primera versión.
+- Si no queda ningún contrato seleccionado → error.
+
+## BILLINGRUNNO — 01/12/2026
+
+Se genera siempre, no es un dato de entrada: `MODULE PAI_100 INPUT`
+(caso `WHEN co_prcs`, justo antes de `PROCESS_BILL_SELECTION`) hace
+`PERFORM number_get CHANGING billingrunno`, que llama a
+`CALL FUNCTION 'ISU_NUMBER_GET'` sobre el objeto de rango de números
+`'ISU_BIRUN'`.
+
+## CONTRACTBILLCONTRACTSIM — 01/12/2026
+
+El núcleo real: por cada contrato (en nuestro caso, uno), construye un
+filtro (`ISUSE_FILTER`, campos `ABRDATS` y `VERTRAG` confirmados por
+el propio código fuente) y llama a `ISU_ALL_TRIGG_OF_INSTALL_BILL`
+(`X_SIMULATION = EBISID-SIMMTRAD`, que para facturación real —
+`EBISID-BITRIGRAD`— es `space`). Por cada documento generado hace
+`BILLINGRUNWRITE` (registra el contrato+documento en la tabla de la
+tanda de facturación — bookkeeping de pantalla, no replicado) y
+`END_KPI_PROCESS` (cierre de monitorización, diferido porque procesa
+varios contratos en bucle — no hace falta en nuestro caso de un solo
+contrato, ver más abajo). Termina con `COMMIT WORK`.
+
+## ISU_ALL_TRIGG_OF_INSTALL_BILL — interfaz completa (SE37, 02/12/2026)
+
+Verificada su interfaz y su código fuente completo. Puntos clave:
+- `X_WRITE_NO_KPI_END` por defecto (`SPACE`): la propia función abre y
+  cierra su KPI sola vía `START_KPI_PROCESS`/`END_KPI_PROCESS`
+  internamente. `CONTRACTBILLCONTRACTSIM` pasa `'X'` porque difiere el
+  cierre al procesar varios contratos en bucle — como nuestro RFC
+  procesa un único contrato por llamada, se deja el valor por defecto
+  y no hace falta replicar `END_KPI_PROCESS`.
+- `X_AUTH_IEVER` (`OPTIONAL`): si se deja vacío, el bucle de chequeo de
+  autorización (`ISU_AUTH_CONTRACT` / `ISU_AUTHORITY_CHECK_REGIOGROUP`)
+  simplemente no itera nada — no da error. Decisión consciente: no se
+  informa, confiando en que el mecanismo estándar de autorización RFC
+  del usuario técnico ya cubre esto.
+- `X_NO_INVOICE` por defecto (`SPACE`), igual que
+  `CONTRACTBILLCONTRACTSIM`: el cálculo genera también el documento
+  facturable en el mismo paso.
+- El bloqueo de la instalación (`ENQUEUE`/`DEQUEUE`) lo gestiona la
+  propia función internamente.
+- `YT_BILLDOC_NUMBER` (TABLES, estructura `ISU_BILLDOC_NUMBER` —
+  verificada en SE11: un simple `CHAR12`, campo `BELNR`) se cablea
+  directamente como la tabla de salida del RFC. Se descarta exponer
+  `Y_RTP_BILLDOC` (`ISU_T_RTP_BILLDOC_NUMBER`): además del `BELNR`
+  trae datos técnicos del motor de tarificación (`Y_RTPINTF`) con un
+  componente `EXEC` que es una **referencia a objeto** — no se puede
+  serializar por RFC.
+
+## Pendiente / no verificado
+
+- Qué hacer si `YT_ETRG_ERROR` viene con contenido pero `SY-SUBRC = 0`
+  (éxito parcial): tratado como NOK si no se generó ningún documento,
+  OK si se generó al menos uno — hipótesis razonada, no confirmada con
+  un caso real.
+- `CALL CUSTOMER-FUNCTION '002'` (en `DATA_COLLECTION`) y `'006'` (en
+  `ISU_ALL_TRIGG_OF_INSTALL_BILL`): no se sabe si están implementados
+  en este sistema.
+- Autorización RFC del usuario técnico sobre `BUKRS`/`SPARTE`/región
+  del contrato (al no informar `X_AUTH_IEVER`) — no verificado con un
+  caso real que fuerce una autorización insuficiente.
+- Nada de esto se ha probado todavía en SE37 contra el sistema real.
