@@ -2281,9 +2281,8 @@ CLASS zcl_fa_calculo_fraudes IMPLEMENTATION.
     " ET_FACTURAS con EV_); las líneas de ET_LINEAS, en ZFA_FRAUD_LOG_L
     DATA: ls_log    TYPE zfa_fraud_log,
           lt_lineas TYPE STANDARD TABLE OF zfa_fraud_log_l WITH DEFAULT KEY,
-          ls_linea  TYPE zfa_fraud_log_l.
-
-    GET TIME STAMP FIELD ls_log-tstamp.
+          ls_linea  TYPE zfa_fraud_log_l,
+          lv_grabado TYPE abap_bool.
 
     " Entrada
     ls_log-iv_id_expediente    = ms_entrada-id_expediente.
@@ -2327,18 +2326,34 @@ CLASS zcl_fa_calculo_fraudes IMPLEMENTATION.
     " Unidad de los consumos (luz y gas llegan en kWh)
     ls_log-unidad              = gc_unidad_kwh.
 
-    LOOP AT is_resultado-lineas INTO DATA(ls_salida).
-      CLEAR ls_linea.
-      MOVE-CORRESPONDING ls_salida TO ls_linea.
-      ls_linea-iv_id_expediente = ls_log-iv_id_expediente.
-      ls_linea-tstamp           = ls_log-tstamp.
-      ls_linea-posicion         = sy-tabix.
-      APPEND ls_linea TO lt_lineas.
-    ENDLOOP.
+    " Clave expediente + fecha + hora (al segundo). Si el mismo expediente
+    " ya tiene una fila en ese segundo (p. ej. un reintento), se espera un
+    " segundo y se graba con la hora nueva
+    DO 3 TIMES.
+      GET TIME.
+      ls_log-fecha = sy-datum.
+      ls_log-hora  = sy-uzeit.
+      INSERT zfa_fraud_log FROM ls_log.
+      IF sy-subrc = 0.
+        lv_grabado = abap_true.
+        EXIT.
+      ENDIF.
+      WAIT UP TO 1 SECONDS.
+    ENDDO.
 
-    INSERT zfa_fraud_log FROM ls_log.
-    IF lt_lineas IS NOT INITIAL.
-      INSERT zfa_fraud_log_l FROM TABLE lt_lineas.
+    IF lv_grabado = abap_true.
+      LOOP AT is_resultado-lineas INTO DATA(ls_salida).
+        CLEAR ls_linea.
+        MOVE-CORRESPONDING ls_salida TO ls_linea.
+        ls_linea-iv_id_expediente = ls_log-iv_id_expediente.
+        ls_linea-fecha            = ls_log-fecha.
+        ls_linea-hora             = ls_log-hora.
+        ls_linea-posicion         = sy-tabix.
+        APPEND ls_linea TO lt_lineas.
+      ENDLOOP.
+      IF lt_lineas IS NOT INITIAL.
+        INSERT zfa_fraud_log_l FROM TABLE lt_lineas.
+      ENDIF.
     ENDIF.
     COMMIT WORK AND WAIT.
 

@@ -337,7 +337,8 @@ van con prefijo `EV_`.
 |---|---|---|
 | `MANDT` | X | `MANDT` |
 | `IV_ID_EXPEDIENTE` | X | `ZLE_DE_NUMEROEXPEDIENTE` |
-| `TSTAMP` | X | `TIMESTAMPL` |
+| `FECHA` | X | `DATUM` |
+| `HORA` | X | `UZEIT` |
 | `IV_CUPS` | | `EXT_UI` |
 | `IV_FECHA_DESDE`, `IV_FECHA_HASTA` | | `DATS` |
 | `IV_CONSUMO_P1` … `IV_CONSUMO_P6`, `IV_CONSUMO_TOTAL` | | `MENGE_D`, referencia `UNIDAD` |
@@ -366,7 +367,8 @@ van con prefijo `EV_`.
 |---|---|---|
 | `MANDT` | X | `MANDT` |
 | `IV_ID_EXPEDIENTE` | X | `ZLE_DE_NUMEROEXPEDIENTE` |
-| `TSTAMP` | X | `TIMESTAMPL` |
+| `FECHA` | X | `DATUM` |
+| `HORA` | X | `UZEIT` |
 | `POSICION` | X | `NUMC4` |
 | `.INCLUDE` | | `ZFA_S_FRAUDES_LINEA` |
 
