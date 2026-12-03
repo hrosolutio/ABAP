@@ -9,7 +9,16 @@ Se elimina `IV_ID_PROCESO_ATR`: solo se comprobaba que viniera informado.
 No es descarte (fuera el `0109`). Se usan todos los cálculos que solapan: el
 consumo se reparte por días con los precios de cada uno; descuentos e
 IEE/IEH, por cálculo; una sola factura. Los cálculos manuales no cuentan
-como original y un fraude/anomalía ya facturado en el periodo da `1009`.
+como original.
+
+## Expediente y periodo ya facturado (Aleix, 03/12/2026)
+
+- Un expediente puede tener más de una factura: fuera el control de
+  expediente repetido (`1006`).
+- Si el CUPS tiene una factura manual en el periodo, total o parcialmente,
+  error `1009` "periodo ya facturado" → gestión manual. Se mira cualquier
+  cálculo manual (`ABRVORG 06`) sin anular de cualquier contrato de la
+  instalación.
 
 ## Modo del solo cálculo (Eliza, 19/11/2026)
 

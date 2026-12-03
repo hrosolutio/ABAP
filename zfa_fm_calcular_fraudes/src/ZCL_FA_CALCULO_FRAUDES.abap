@@ -529,8 +529,7 @@ CLASS zcl_fa_calculo_fraudes IMPLEMENTATION.
 
   METHOD validar_entrada.
 
-    DATA: lv_codigo  TYPE char4,
-          lv_int_ui  TYPE int_ui,
+    DATA: lv_int_ui  TYPE int_ui,
           lv_anlage  TYPE anlage,
           lv_tipo_ok TYPE abap_bool.
 
@@ -542,17 +541,9 @@ CLASS zcl_fa_calculo_fraudes IMPLEMENTATION.
                   texto  = 'La fecha desde es posterior a la fecha hasta'.
     ENDIF.
 
-    " El mismo expediente no se factura dos veces
-    SELECT SINGLE ev_codigo
-      FROM zfa_fraud_log
-      WHERE iv_id_expediente = @ms_entrada-id_expediente
-        AND ev_codigo        IN ( '0000', '0001', '0002', '0003', '0004' )
-      INTO @lv_codigo.
-    IF sy-subrc = 0.
-      RAISE EXCEPTION TYPE zcx_fa_fraudes
-        EXPORTING codigo = '1006'
-                  texto  = |El expediente { ms_entrada-id_expediente } ya está facturado|.
-    ENDIF.
+    " Un mismo expediente puede tener varias facturas (Aleix 03/12): no se
+    " controla el expediente repetido. Lo que no se repite es el periodo
+    " (1009, en buscar_calculos_originales)
 
     " 1.1 El CUPS existe
     SELECT SINGLE int_ui
@@ -1009,22 +1000,23 @@ CLASS zcl_fa_calculo_fraudes IMPLEMENTATION.
 
   METHOD buscar_calculos_originales.
 
-    " Un fraude o anomalía ya facturado en el periodo (cálculo manual sin
-    " anular) no se vuelve a facturar con otro expediente
-    SELECT SINGLE belnr
-      FROM erch
-      WHERE vertrag     = @ms_entrada-contrato
-        AND begabrpe   <= @ms_entrada-fecha_hasta
-        AND endabrpe   >= @ms_entrada-fecha_desde
-        AND stornodat   = '00000000'
-        AND simulation  = @space
-        AND abrvorg     = @gc_abrvorg_manual
-        AND origdoc    IN ( @gc_origdoc_fraude, @gc_origdoc_averia )
+    " Si el CUPS ya tiene un cálculo manual sin anular que solapa con el
+    " periodo, aunque sea en parte y de cualquier contrato de la
+    " instalación, es periodo ya facturado: gestión manual (Aleix 03/12)
+    SELECT SINGLE e~belnr
+      FROM erch AS e
+      INNER JOIN ever AS v ON v~vertrag = e~vertrag
+      WHERE v~anlage     = @mv_anlage
+        AND e~begabrpe  <= @ms_entrada-fecha_hasta
+        AND e~endabrpe  >= @ms_entrada-fecha_desde
+        AND e~stornodat  = '00000000'
+        AND e~simulation = @space
+        AND e~abrvorg    = @gc_abrvorg_manual
       INTO @DATA(lv_ya_facturado).
     IF sy-subrc = 0.
       RAISE EXCEPTION TYPE zcx_fa_fraudes
         EXPORTING codigo = '1009'
-                  texto  = |Ya hay un fraude o anomalía facturado en el periodo (cálculo { lv_ya_facturado })|.
+                  texto  = |Periodo ya facturado: factura manual en el periodo (cálculo { lv_ya_facturado })|.
     ENDIF.
 
     " Cálculos de facturación (ni manuales, ni simulados, ni anulados) que

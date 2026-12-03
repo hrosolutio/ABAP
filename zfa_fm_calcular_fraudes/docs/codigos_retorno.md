@@ -38,10 +38,9 @@ Para la IA. `EV_RESULTADO` = `OK` en los `0xxx` y `KO` en los `1xxx`/`2xxx`;
 | `1002` | El contrato no existe o no es del CUPS | Corregir y reenviar |
 | `1003` | Contrato no vigente en el periodo | No se puede facturar |
 | `1004` | Factura ATR inexistente, de otro CUPS o tipo no válido (luz `06`/`11`, gas `AN`/`FR`) | Corregir y reenviar |
-| `1006` | Expediente ya facturado | No reenviar |
 | `1007` | Fecha desde posterior a fecha hasta | Corregir y reenviar |
 | `1008` | Contrato con energía por periodos y sin consumos P1–P6 | Enviar P1–P6 |
-| `1009` | Ya hay un fraude o anomalía facturado en ese periodo | No reenviar; revisar si hay que anular el anterior |
+| `1009` | Periodo ya facturado: hay una factura manual del CUPS en el periodo (total o parcial) | Gestión manual |
 
 ## Errores técnicos en SAP
 

@@ -129,10 +129,10 @@ docs/
 | `1003` | KO | El contrato no está activo en el periodo |
 | `1004` | KO | Factura ATR inexistente, de otro CUPS o de tipo no válido (luz `06`/`11`, gas `AN`/`FR`) |
 | `1005` | — | (Sin uso: la validación de consumo la hace la IA) |
-| `1006` | KO | El expediente ya está facturado |
+| `1006` | — | (Sin uso desde el 03/12: un expediente puede tener varias facturas) |
 | `1007` | KO | Fecha desde posterior a fecha hasta |
 | `1008` | KO | Contrato con energía por periodos sin consumos P1-P6 |
-| `1009` | KO | Ya hay un fraude o anomalía facturado en el periodo (cálculo manual `ABRVORG 06`, `ORIGDOC 40/41`, sin anular) |
+| `1009` | KO | Periodo ya facturado: el CUPS tiene una factura manual (`ABRVORG 06`, sin anular) que solapa con el periodo, en todo o en parte. Gestión manual |
 | `2001` | KO | El cálculo original no tiene conceptos configurados |
 | `2002` | KO | Falta un dato para calcular (precio, concepto, factor IEE…) |
 | `2003` | KO | Error creando el cálculo manual |
@@ -166,8 +166,9 @@ que saber interpretarlos.
    por tipo de tarifa) están hechas; el resto, TODO.
 4. **Cálculos originales**: todos los `ERCH` del contrato que solapan con el
    periodo, sin anular, ni simular, ni manuales (`ABRVORG` ≠ `06`). Si no hay
-   ninguno, `0108`. Si hay un fraude o anomalía ya facturado en el periodo
-   (manual con `ORIGDOC 40/41` sin anular), `1009`. Con varios cálculos
+   ninguno, `0108`. Si la instalación (cualquier contrato) tiene un cálculo
+   manual sin anular que solapa con el periodo, aunque sea en parte, `1009`
+   (periodo ya facturado, gestión manual). Con varios cálculos
    (Aleix 01/12), el consumo se reparte por días entre ellos con los precios
    de cada uno; descuentos e IEE/IEH se calculan por cálculo sobre su tramo;
    el producto se toma una vez, del más reciente. Sale una sola factura.
@@ -417,9 +418,10 @@ activación real en el sistema es la que vale.
 - [x] ~~Varios cálculos en el periodo~~: se usan todos (Aleix 01/12).
 - [ ] Base del IEE: antes o después de descuentos (hoy, después).
 - [ ] Cómo son los descuentos (hoy se asume que son en %).
-- [ ] Confirmar que un fraude o anomalía ya facturado en el periodo bloquea
-      otro expediente (`1009`). Los manuales se excluyen de la búsqueda del
-      original.
+- [x] ~~Periodo ya facturado~~: cualquier factura manual del CUPS en el
+      periodo, total o parcial → `1009`, gestión manual (Aleix 03/12).
+- [x] ~~Expediente repetido~~: puede tener varias facturas; fuera el `1006`
+      (Aleix 03/12).
 - [x] ~~Tipo ATR / `ORIGDOC`~~: luz 06 anomalía / 11 fraude, gas AN / FR (Eliza 27/10). ¿Permuta (42)? Fuera por ahora.
 - [x] ~~Facturas apartadas por `ZCICLO`~~: Aleix quiere que salgan contabilizadas → las libera la RFC.
 - [ ] Clave de reconciliación para la facturación desde la RFC (hoy
