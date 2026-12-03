@@ -22,7 +22,8 @@ como original.
 
 ## Modo del solo cálculo (Eliza, 19/11/2026)
 
-`0010` (solo cálculo) → `FACTURACION PARCIAL`; los códigos con factura
+`0010` (solo cálculo) → `FACTURACION PARCIAL` (cambiado a **`SIMULACION`**
+el 03/12 para no confundirlo con facturar parte del periodo); los códigos con factura
 (`0000`, `0001`, `0003`, `0004`) → `FACTURACION TOTAL`.
 
 ## Decimales (Aleix, 18/11/2026)

@@ -197,8 +197,8 @@ CLASS zcl_fa_calculo_fraudes DEFINITION
 
       " Modos de facturación que espera la IA (correo de Eliza, 30/10)
       gc_modo_total         TYPE char30 VALUE 'FACTURACION TOTAL',
-      " Solo cálculo: SAP calcula pero no factura (Eliza 19/11)
-      gc_modo_parcial       TYPE char30 VALUE 'FACTURACION PARCIAL',
+      " Solo cálculo: SAP calcula pero no factura (03/12, antes PARCIAL)
+      gc_modo_simulacion    TYPE char30 VALUE 'SIMULACION',
       " Unidad de los consumos en ZFA_FRAUD_LOG (código interno de T006)
       gc_unidad_kwh         TYPE meins VALUE 'KWH',
       gc_modo_olvido        TYPE char30 VALUE 'DESCARTE - DERECHO AL OLVIDO',
@@ -424,7 +424,7 @@ CLASS zcl_fa_calculo_fraudes IMPLEMENTATION.
     " sin modo
     rs_resultado-modo = SWITCH #( rs_resultado-codigo
                           WHEN '0000' OR '0001' OR '0003' OR '0004' THEN gc_modo_total
-                          WHEN '0010' THEN gc_modo_parcial
+                          WHEN '0010' THEN gc_modo_simulacion
                           WHEN '0103' THEN gc_modo_olvido
                           WHEN '0104' THEN gc_modo_vulnerable
                           WHEN '0106' THEN gc_modo_reposicion
