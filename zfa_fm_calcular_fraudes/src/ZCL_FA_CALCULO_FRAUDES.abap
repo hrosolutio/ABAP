@@ -197,8 +197,10 @@ CLASS zcl_fa_calculo_fraudes DEFINITION
 
       " Modos de facturación que espera la IA (correo de Eliza, 30/10)
       gc_modo_total         TYPE char30 VALUE 'FACTURACION TOTAL',
-      " Solo cálculo: SAP calcula pero no factura (03/12, antes PARCIAL)
-      gc_modo_simulacion    TYPE char30 VALUE 'SIMULACION',
+      gc_modo_parcial       TYPE char30 VALUE 'FACTURACION PARCIAL',
+      " Solo cálculo: SAP calcula pero no factura (Aleix 03/12)
+      gc_modo_sim_total     TYPE char30 VALUE 'SIMULACION TOTAL',
+      gc_modo_sim_parcial   TYPE char30 VALUE 'SIMULACION PARCIAL',
       " Unidad de los consumos en ZFA_FRAUD_LOG (código interno de T006)
       gc_unidad_kwh         TYPE meins VALUE 'KWH',
       gc_modo_olvido        TYPE char30 VALUE 'DESCARTE - DERECHO AL OLVIDO',
@@ -241,7 +243,11 @@ CLASS zcl_fa_calculo_fraudes DEFINITION
           " porque el cálculo ya está grabado
           ms_factura   TYPE zfa_s_fraudes_factura,
           " Motivos por los que la factura queda apartada sin liberar
-          mv_motivos_apartado TYPE string.
+          mv_motivos_apartado TYPE string,
+          " Solo se factura parte del periodo del expediente: modo PARCIAL
+          " TODO definir cuándo (¿días sin cálculo, caducidad parcial?); hoy
+          " no se marca nunca
+          mv_parcial   TYPE abap_bool.
 
     METHODS procesar
       RETURNING VALUE(rs_resultado) TYPE ty_resultado
@@ -423,8 +429,12 @@ CLASS zcl_fa_calculo_fraudes IMPLEMENTATION.
     " están en la lista de la IA (0101, 0102, 0105, 0108, 0112) van
     " sin modo
     rs_resultado-modo = SWITCH #( rs_resultado-codigo
-                          WHEN '0000' OR '0001' OR '0003' OR '0004' THEN gc_modo_total
-                          WHEN '0010' THEN gc_modo_simulacion
+                          WHEN '0000' OR '0001' OR '0003' OR '0004'
+                            THEN COND #( WHEN mv_parcial = abap_true THEN gc_modo_parcial
+                                         ELSE gc_modo_total )
+                          WHEN '0010'
+                            THEN COND #( WHEN mv_parcial = abap_true THEN gc_modo_sim_parcial
+                                         ELSE gc_modo_sim_total )
                           WHEN '0103' THEN gc_modo_olvido
                           WHEN '0104' THEN gc_modo_vulnerable
                           WHEN '0106' THEN gc_modo_reposicion
