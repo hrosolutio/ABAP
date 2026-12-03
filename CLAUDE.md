@@ -13,6 +13,10 @@ a mano en el sistema (SE24 / SE37 / SE38).
 - Cada desarrollo tiene su carpeta con `README.md` (estado, pendientes y
   preguntas para funcional) y `docs/`. Lo que se descubra del sistema
   (exits, tablas Z, trucos) se apunta en `docs/`.
+- **Antes de empezar, leer `docs/trucos_sistema.md`**: chuleta del sistema
+  (tablas, FM, eventos, cosas de la release) que vale para cualquier
+  desarrollo. Lo nuevo que se descubra y no sea de un solo desarrollo se
+  añade ahí.
 
 ## Normas de código
 
