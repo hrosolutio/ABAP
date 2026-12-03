@@ -244,9 +244,7 @@ CLASS zcl_fa_calculo_fraudes DEFINITION
           ms_factura   TYPE zfa_s_fraudes_factura,
           " Motivos por los que la factura queda apartada sin liberar
           mv_motivos_apartado TYPE string,
-          " Solo se factura parte del periodo del expediente: modo PARCIAL
-          " TODO definir cuándo (¿días sin cálculo, caducidad parcial?); hoy
-          " no se marca nunca
+          " Los cálculos originales no cubren todo el periodo: modo PARCIAL
           mv_parcial   TYPE abap_bool.
 
     METHODS procesar
@@ -1048,6 +1046,15 @@ CLASS zcl_fa_calculo_fraudes IMPLEMENTATION.
         EXPORTING codigo = '0108'
                   texto  = 'Descarte: no hay cálculo para el periodo'.
     ENDIF.
+
+    " Facturación parcial: los cálculos no cubren todo el periodo del
+    " expediente (Aleix 03/12). Los cálculos de un contrato no se solapan
+    " entre sí, así que basta con sumar los días de cada uno
+    DATA(lv_dias_cubiertos) = REDUCE i( INIT lv_d = 0
+                                        FOR ls_calculo IN rt_calculos
+                                        NEXT lv_d = lv_d + dias_solape( iv_ab  = ls_calculo-begabrpe
+                                                                        iv_bis = ls_calculo-endabrpe ) ).
+    mv_parcial = xsdbool( lv_dias_cubiertos < ms_entrada-fecha_hasta - ms_entrada-fecha_desde + 1 ).
 
   ENDMETHOD.
 

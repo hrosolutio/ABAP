@@ -20,6 +20,12 @@ como original.
   cálculo manual (`ABRVORG 06`) sin anular de cualquier contrato de la
   instalación.
 
+## Facturación parcial (Aleix, 03/12/2026)
+
+Parcial = los cálculos originales no cubren todo el periodo del
+expediente. Modo `FACTURACION PARCIAL` / `SIMULACION PARCIAL`; si los
+cubren, `TOTAL`. El consumo se sigue repartiendo entre los días con cálculo.
+
 ## Modo del solo cálculo (Eliza, 19/11/2026)
 
 `0010` (solo cálculo) → `FACTURACION PARCIAL` (cambiado a **`SIMULACION`**

@@ -59,6 +59,7 @@ Parámetros comunes, salvo que se indique otra cosa:
 | 28 | PDoc a `01` | Gas: factura ATR `DOMD202403285171` (PDoc `00000000060009789418` en `02`), instalación 6100231740, 12.10.2024–13.11.2024, tipo `FR`, facturando. Reserva: `DOMD202403285546` / 6100038968 / 21.11–06.12.2024 | `0000` y `EIDESWTDOC-STATUS = 01`. Con las facturas de consumo (PDoc ya en `01`) no cambia nada | ✓ |
 | 29 | Varios cálculos | Luz `ES0021000012924996EM0F`, contrato 3000098608, 13.08–26.09.2024, P1–P3, tipo `06`, solo cálculo (expediente 1045835 de la IA) | `0010`, energía repartida entre los cálculos y un IEE por cálculo | ✓ |
 | 29b | Periodo ya facturado | Repetir un caso facturado (mismo CUPS y periodo, o un periodo que solape) sin anular la factura | `1009`, gestión manual | |
+| 29c | Facturación parcial | Gas caso 28 (contrato 3000051281) con periodo 08.10–30.11.2024: el último cálculo acaba el 13.11 | `0010`, `SIMULACION PARCIAL` | |
 | 27 | Expediente repetido | (obsoleta desde el 03/12: ya no se controla) | — | |
 
 ## Descartes (con `IV_SOLO_CALCULO = X` para no grabar nada)
