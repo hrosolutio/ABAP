@@ -274,6 +274,7 @@ número de documento cambia entre QA y producción.
 
 | Parámetro | Valor en QA | Uso |
 |---|---|---|
+| `ZFA_FRAUDES_FACTURAR` | `X` | Interruptor de facturación definitiva. Vacío o sin crear: **siempre simula** (`IV_SOLO_CALCULO` forzado a `X`). En producción no se crea hasta que se apruebe facturar (reunión 03/12) |
 | `ZFA_FRAUDES_PLANTILLA_EREPOS` | `510000001125` | Reposición luz (factura a 0) |
 | `ZFA_FRAUDES_PLANTILLA_GREPOS` | `510000000408` | Reposición gas (factura a 0) |
 | `ZFA_FRAUDES_PLANTILLA_PGINTR` | ? | Concepto ATR 1923 (gas) |

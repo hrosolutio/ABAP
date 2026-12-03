@@ -245,7 +245,9 @@ CLASS zcl_fa_calculo_fraudes DEFINITION
           " Motivos por los que la factura queda apartada sin liberar
           mv_motivos_apartado TYPE string,
           " Los cálculos originales no cubren todo el periodo: modo PARCIAL
-          mv_parcial   TYPE abap_bool.
+          mv_parcial   TYPE abap_bool,
+          " IV_SOLO_CALCULO tal como llega (SAP puede forzar la simulación)
+          mv_solo_calculo_ia TYPE xfeld.
 
     METHODS procesar
       RETURNING VALUE(rs_resultado) TYPE ty_resultado
@@ -290,6 +292,9 @@ CLASS zcl_fa_calculo_fraudes DEFINITION
     METHODS plantilla_linea
       IMPORTING iv_belzart      TYPE erchz-belzart
       RETURNING VALUE(rs_erchz) TYPE erchz.
+
+    METHODS facturacion_activa
+      RETURNING VALUE(rv_activa) TYPE abap_bool.
 
     METHODS actualizar_pdoc
       RETURNING VALUE(rv_aviso) TYPE string.
@@ -404,7 +409,15 @@ CLASS zcl_fa_calculo_fraudes IMPLEMENTATION.
 
   METHOD ejecutar.
 
-    ms_entrada = is_entrada.
+    ms_entrada         = is_entrada.
+    mv_solo_calculo_ia = is_entrada-solo_calculo.
+
+    " Hasta que se apruebe la facturación definitiva (reunión 03/12), SAP
+    " solo simula, venga como venga IV_SOLO_CALCULO. Se factura solo con
+    " ZFA_FRAUDES_FACTURAR = X en STVARV; sin el parámetro, se simula
+    IF facturacion_activa( ) = abap_false.
+      ms_entrada-solo_calculo = abap_true.
+    ENDIF.
 
     TRY.
         rs_resultado = procesar( ).
@@ -1958,6 +1971,20 @@ CLASS zcl_fa_calculo_fraudes IMPLEMENTATION.
   ENDMETHOD.
 
 
+  METHOD facturacion_activa.
+
+    " Interruptor de facturación definitiva. Sin el parámetro o vacío, se
+    " simula siempre: así producción arranca simulando aunque no se cree
+    SELECT SINGLE low
+      FROM tvarvc
+      WHERE name = 'ZFA_FRAUDES_FACTURAR'
+        AND type = 'P'
+      INTO @DATA(lv_valor).
+    rv_activa = xsdbool( sy-subrc = 0 AND lv_valor = abap_true ).
+
+  ENDMETHOD.
+
+
   METHOD actualizar_pdoc.
 
     DATA: lo_pdoc   TYPE REF TO cl_isu_ide_switchdoc,
@@ -2300,7 +2327,8 @@ CLASS zcl_fa_calculo_fraudes IMPLEMENTATION.
     ls_log-iv_tipo_factura_atr = ms_entrada-tipo_factura_atr.
     ls_log-iv_contrato_sap     = ms_entrada-contrato.
     ls_log-iv_forzado          = ms_entrada-forzado.
-    ls_log-iv_solo_calculo     = ms_entrada-solo_calculo.
+    " Lo que pidió la IA; si SAP ha forzado la simulación se ve en el modo
+    ls_log-iv_solo_calculo     = mv_solo_calculo_ia.
 
     " Salida
     ls_log-ev_resultado        = is_resultado-resultado.

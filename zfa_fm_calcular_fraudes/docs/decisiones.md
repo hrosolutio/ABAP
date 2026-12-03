@@ -20,6 +20,17 @@ como original.
   cálculo manual (`ABRVORG 06`) sin anular de cualquier contrato de la
   instalación.
 
+## Producción solo en simulación (reunión 03/12/2026, correo de Eliza)
+
+- Anomalías y Fraudes llamará en producción en modo simulación y, además,
+  SAP simula siempre, venga como venga `IV_SOLO_CALCULO`.
+- Interruptor `ZFA_FRAUDES_FACTURAR` en STVARV: solo con `X` se factura;
+  sin él, simulación. La facturación definitiva necesita aprobación tras
+  las pruebas en producción.
+- El aplicativo deja el estado "Pendiente Emitir Factura" con motivo
+  "Factura Simulada" y mostrará el importe como **suma de los importes de
+  `ET_LINEAS`** (incluida la línea `IV`, que es la cuota de IVA).
+
 ## Facturación parcial (Aleix, 03/12/2026)
 
 Parcial = los cálculos originales no cubren todo el periodo del
