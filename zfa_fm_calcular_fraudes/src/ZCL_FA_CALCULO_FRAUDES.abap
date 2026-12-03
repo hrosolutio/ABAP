@@ -333,6 +333,14 @@ CLASS zcl_fa_calculo_fraudes DEFINITION
       RETURNING VALUE(rt_lineas) TYPE ty_t_linea
       RAISING   zcx_fa_fraudes.
 
+    METHODS recortar_fechas
+      CHANGING ct_lineas TYPE ty_t_linea.
+
+    METHODS fechas_tramo
+      IMPORTING it_lineas TYPE ty_t_linea
+      EXPORTING ev_ab     TYPE dats
+                ev_bis    TYPE dats.
+
     METHODS dias_solape
       IMPORTING iv_ab          TYPE dats
                 iv_bis         TYPE dats
@@ -1214,6 +1222,8 @@ CLASS zcl_fa_calculo_fraudes IMPLEMENTATION.
           lv_consumo   TYPE ty_cantidad,
           lv_consumo_calc TYPE ty_cantidad,
           lv_base      TYPE ty_importe,
+          lv_ab        TYPE dats,
+          lv_bis       TYPE dats,
           lv_hay_datos TYPE abap_bool.
 
     lt_energia = lineas_tipo( it_lineas = it_original iv_tipo = gc_tipo_energia ).
@@ -1263,6 +1273,7 @@ CLASS zcl_fa_calculo_fraudes IMPLEMENTATION.
     " con su % (el IEE cambió varias veces en 2024)
     " TODO confirmar con Aleix si la base del IEE va antes o después de
     " descuentos
+    recortar_fechas( CHANGING ct_lineas = rt_lineas ).
     lt_nueva   = rt_lineas.
     lt_belnrs  = calculos_de( it_original ).
     LOOP AT lt_belnrs INTO DATA(lv_belnr).
@@ -1275,6 +1286,15 @@ CLASS zcl_fa_calculo_fraudes IMPLEMENTATION.
                  iv_base_original = sumar_importes( lineas_tipo( it_lineas = lt_orig_calc
                                                                  iv_tipo   = gc_tipo_energia ) )
                  iv_base_nueva    = sumar_importes( lt_nueva_calc ) ).
+
+      " Descuentos e IEE con las fechas del tramo de su cálculo
+      fechas_tramo( EXPORTING it_lineas = lt_nueva_calc
+                    IMPORTING ev_ab     = lv_ab
+                              ev_bis    = lv_bis ).
+      LOOP AT lt_aux ASSIGNING FIELD-SYMBOL(<ls_desc>).
+        <ls_desc>-ab  = lv_ab.
+        <ls_desc>-bis = lv_bis.
+      ENDLOOP.
       APPEND LINES OF lt_aux TO rt_lineas.
 
       lv_base = sumar_importes( lt_nueva_calc ) + sumar_importes( lt_aux ).
@@ -1283,6 +1303,8 @@ CLASS zcl_fa_calculo_fraudes IMPLEMENTATION.
       ls_iee  = calcular_iee( it_original = lt_orig_calc
                               iv_base     = lv_base
                               iv_consumo  = lv_consumo_calc ).
+      ls_iee-ab  = lv_ab.
+      ls_iee-bis = lv_bis.
       APPEND ls_iee TO rt_lineas.
     ENDLOOP.
 
@@ -1293,6 +1315,8 @@ CLASS zcl_fa_calculo_fraudes IMPLEMENTATION.
     " Potencia mayor a importe 0, solo para que pinte bien la factura
     lt_aux = potencia_mayor( it_original ).
     APPEND LINES OF lt_aux TO rt_lineas.
+
+    recortar_fechas( CHANGING ct_lineas = rt_lineas ).
 
   ENDMETHOD.
 
@@ -1308,6 +1332,8 @@ CLASS zcl_fa_calculo_fraudes IMPLEMENTATION.
           lt_nueva_calc    TYPE ty_t_linea,
           lv_consumo       TYPE ty_cantidad,
           lv_consumo_calc  TYPE ty_cantidad,
+          lv_ab            TYPE dats,
+          lv_bis           TYPE dats,
           ls_linea         TYPE ty_linea.
 
     lt_term_variable = lineas_tipo( it_lineas = it_original iv_tipo = gc_tipo_term_variable ).
@@ -1325,6 +1351,7 @@ CLASS zcl_fa_calculo_fraudes IMPLEMENTATION.
 
     " Descuentos e impuesto de hidrocarburos, por cálculo: cada uno sobre
     " su tramo de término variable y con su precio
+    recortar_fechas( CHANGING ct_lineas = rt_lineas ).
     lt_nueva  = rt_lineas.
     lt_belnrs = calculos_de( it_original ).
     LOOP AT lt_belnrs INTO DATA(lv_belnr).
@@ -1337,6 +1364,14 @@ CLASS zcl_fa_calculo_fraudes IMPLEMENTATION.
                  iv_base_original = sumar_importes( lineas_tipo( it_lineas = lt_orig_calc
                                                                  iv_tipo   = gc_tipo_term_variable ) )
                  iv_base_nueva    = sumar_importes( lt_nueva_calc ) ).
+      " Descuentos e IEH con las fechas del tramo de su cálculo
+      fechas_tramo( EXPORTING it_lineas = lt_nueva_calc
+                    IMPORTING ev_ab     = lv_ab
+                              ev_bis    = lv_bis ).
+      LOOP AT lt_aux ASSIGNING FIELD-SYMBOL(<ls_desc>).
+        <ls_desc>-ab  = lv_ab.
+        <ls_desc>-bis = lv_bis.
+      ENDLOOP.
       APPEND LINES OF lt_aux TO rt_lineas.
 
       " Precio del propio cálculo original, el vigente a su fecha
@@ -1355,6 +1390,8 @@ CLASS zcl_fa_calculo_fraudes IMPLEMENTATION.
       ls_linea-belzeile = ls_hidrocarb-belzeile.
       ls_linea-belzart  = ls_hidrocarb-belzart.
       ls_linea-tipo     = gc_tipo_hidrocarb.
+      ls_linea-ab       = lv_ab.
+      ls_linea-bis      = lv_bis.
       ls_linea-cantidad = lv_consumo_calc.
       ls_linea-precio   = ls_hidrocarb-precio.
       ls_linea-importe  = lv_consumo_calc * ls_hidrocarb-precio.
@@ -1364,6 +1401,7 @@ CLASS zcl_fa_calculo_fraudes IMPLEMENTATION.
     " Líneas informativas (producto, etc.), una vez y del último cálculo
     lt_aux = informativas( it_original ).
     APPEND LINES OF lt_aux TO rt_lineas.
+    recortar_fechas( CHANGING ct_lineas = rt_lineas ).
 
     " Conceptos 1923 / 1924 de la factura ATR -> PGINTR / PGIRAP
     lt_atr = leer_conceptos_atr( ).
@@ -1458,6 +1496,39 @@ CLASS zcl_fa_calculo_fraudes IMPLEMENTATION.
 
     LOOP AT rt_lineas ASSIGNING <ls_linea>.
       <ls_linea>-importe = <ls_linea>-cantidad * <ls_linea>-precio.
+    ENDLOOP.
+
+  ENDMETHOD.
+
+
+  METHOD recortar_fechas.
+
+    " Las líneas llevan las fechas de la fracción del cálculo original,
+    " que puede empezar antes o acabar después del expediente: se dejan
+    " dentro del periodo del expediente
+    LOOP AT ct_lineas ASSIGNING FIELD-SYMBOL(<ls_linea>).
+      IF <ls_linea>-ab IS NOT INITIAL AND <ls_linea>-ab < ms_entrada-fecha_desde.
+        <ls_linea>-ab = ms_entrada-fecha_desde.
+      ENDIF.
+      IF <ls_linea>-bis IS NOT INITIAL AND <ls_linea>-bis > ms_entrada-fecha_hasta.
+        <ls_linea>-bis = ms_entrada-fecha_hasta.
+      ENDIF.
+    ENDLOOP.
+
+  ENDMETHOD.
+
+
+  METHOD fechas_tramo.
+
+    " Primer y último día de un grupo de líneas (el tramo de un cálculo)
+    CLEAR: ev_ab, ev_bis.
+    LOOP AT it_lineas INTO DATA(ls_linea).
+      IF ev_ab IS INITIAL OR ls_linea-ab < ev_ab.
+        ev_ab = ls_linea-ab.
+      ENDIF.
+      IF ls_linea-bis > ev_bis.
+        ev_bis = ls_linea-bis.
+      ENDIF.
     ENDLOOP.
 
   ENDMETHOD.
