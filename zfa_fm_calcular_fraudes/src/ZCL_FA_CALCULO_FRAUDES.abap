@@ -1224,6 +1224,7 @@ CLASS zcl_fa_calculo_fraudes IMPLEMENTATION.
           lv_base      TYPE ty_importe,
           lv_ab        TYPE dats,
           lv_bis       TYPE dats,
+          lt_inf       TYPE ty_t_linea,
           lv_hay_datos TYPE abap_bool.
 
     lt_energia = lineas_tipo( it_lineas = it_original iv_tipo = gc_tipo_energia ).
@@ -1308,12 +1309,16 @@ CLASS zcl_fa_calculo_fraudes IMPLEMENTATION.
       APPEND ls_iee TO rt_lineas.
     ENDLOOP.
 
-    " Líneas informativas (producto, etc.), una vez y del último cálculo
+    " Líneas informativas (producto, etc.), una vez y del último cálculo, y
+    " potencia mayor a importe 0 para que pinte bien la factura. Las dos
+    " valen para todo el periodo del expediente
     lt_aux = informativas( it_original ).
-    APPEND LINES OF lt_aux TO rt_lineas.
-
-    " Potencia mayor a importe 0, solo para que pinte bien la factura
-    lt_aux = potencia_mayor( it_original ).
+    lt_inf = potencia_mayor( it_original ).
+    APPEND LINES OF lt_inf TO lt_aux.
+    LOOP AT lt_aux ASSIGNING FIELD-SYMBOL(<ls_inf>).
+      <ls_inf>-ab  = ms_entrada-fecha_desde.
+      <ls_inf>-bis = ms_entrada-fecha_hasta.
+    ENDLOOP.
     APPEND LINES OF lt_aux TO rt_lineas.
 
     recortar_fechas( CHANGING ct_lineas = rt_lineas ).
@@ -1398,8 +1403,13 @@ CLASS zcl_fa_calculo_fraudes IMPLEMENTATION.
       APPEND ls_linea TO rt_lineas.
     ENDLOOP.
 
-    " Líneas informativas (producto, etc.), una vez y del último cálculo
+    " Líneas informativas (producto, etc.), una vez y del último cálculo,
+    " para todo el periodo del expediente
     lt_aux = informativas( it_original ).
+    LOOP AT lt_aux ASSIGNING FIELD-SYMBOL(<ls_inf>).
+      <ls_inf>-ab  = ms_entrada-fecha_desde.
+      <ls_inf>-bis = ms_entrada-fecha_hasta.
+    ENDLOOP.
     APPEND LINES OF lt_aux TO rt_lineas.
     recortar_fechas( CHANGING ct_lineas = rt_lineas ).
 
