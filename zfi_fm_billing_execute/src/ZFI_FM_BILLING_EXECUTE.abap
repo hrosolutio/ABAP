@@ -53,12 +53,20 @@ FUNCTION zfi_fm_billing_execute.
 * Decisiones tomadas al llamar a ISU_ALL_TRIGG_OF_INSTALL_BILL
 * (verificada su interfaz completa en SE37, incluyendo su código
 * fuente):
-* - X_WRITE_NO_KPI_END se deja en su valor por defecto (SPACE), a
-*   diferencia de CONTRACTBILLCONTRACTSIM (que pasa 'X' porque
-*   procesa varios contratos en un bucle y difiere el cierre de KPI
-*   al final de todos). Como aquí solo se procesa un contrato por
-*   llamada, no hace falta diferir nada - la propia función abre y
-*   cierra su KPI sola, evitando tener que replicar END_KPI_PROCESS.
+* - X_WRITE_NO_KPI_END = 'X' (gc_true). PROBADO EN QA (10/12/2026):
+*   dejarlo en su valor por defecto (SPACE) provoca un dump real
+*   (CALL_FUNCTION_REMOTE_ERROR / SYSTEM_FAILURE al llamar por RFC de
+*   verdad, con DESTINATION) en el escenario de error "Periodo
+*   superior a 31 días..." - mirando el código fuente de
+*   ISU_ALL_TRIGG_OF_INSTALL_BILL, en la rama de error, si
+*   X_WRITE_NO_KPI_END está vacío se ejecuta un END_KPI_PROCESS
+*   adicional que el propio comentario del desarrollador de SAP
+*   reconoce como fràgil ("se traga el último mensaje puesto") justo
+*   antes de relanzar la excepción. CONTRACTBILLCONTRACTSIM evita esa
+*   rama pasando 'X'. Con esto no hace falta replicar END_KPI_PROCESS
+*   nosotros mismos - queda como pendiente (ver más abajo), es solo
+*   bookkeeping de monitorización, no afecta a si se genera el
+*   documento o no.
 * - X_AUTH_IEVER no se informa (OPTIONAL): el código fuente muestra
 *   que, si se deja vacío, el bucle de chequeo de autorización
 *   (ISU_AUTH_CONTRACT / ISU_AUTHORITY_CHECK_REGIOGROUP) simplemente
@@ -91,6 +99,10 @@ FUNCTION zfi_fm_billing_execute.
 *   RFC, y no aporta nada útil a quien llama.
 *
 * NO VERIFICADO / PENDIENTE:
+* - END_KPI_PROCESS no se llama (ver nota de X_WRITE_NO_KPI_END arriba)
+*   - la instalación podría quedar marcada como "en proceso" en algún
+*     monitor de KPI que use este framework. No se ha visto el
+*     impacto real de esto.
 * - Qué hacer si YT_ETRG_ERROR viene con contenido pero SY-SUBRC = 0
 *   (éxito parcial - algunos triggers con error, otros facturados
 *   correctamente): de momento se trata como NOK si no se ha generado
@@ -209,10 +221,11 @@ FUNCTION zfi_fm_billing_execute.
 
   CALL FUNCTION 'ISU_ALL_TRIGG_OF_INSTALL_BILL'
     EXPORTING
-      x_anlage          = ls_ever-anlage
-      x_simulation      = space
-      x_billingrunno    = lv_billingrunno
-      x_filter          = ls_filter
+      x_anlage           = ls_ever-anlage
+      x_simulation       = space
+      x_billingrunno     = lv_billingrunno
+      x_filter           = ls_filter
+      x_write_no_kpi_end = gc_true
     TABLES
       yt_etrg_error     = lt_etrg_error
       yt_billdoc_number = et_belnr

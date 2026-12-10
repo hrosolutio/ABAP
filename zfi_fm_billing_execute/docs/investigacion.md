@@ -140,6 +140,31 @@ pasando `et_belnr` tal cual a su parámetro `TABLES yt_billdoc_number`
 (sigue siendo una tabla estándar internamente, compatible en tipo de
 línea), así que no cambia nada ahí.
 
+## Dump real en prueba RFC: X_WRITE_NO_KPI_END (10/12/2026)
+
+Probado contra un contrato con un escenario de error real ("Periodo
+superior a 31 días no permitido en TP / PSVA" - confirmado que `EA00`
+estándar da el mismo error con el mismo contrato/fecha, cancelando el
+contrato de forma controlada). Al probar nuestro RFC con una llamada
+RFC de verdad (`CALL FUNCTION 'ZFI_FM_BILLING_EXECUTE' DESTINATION
+'NONE'`, con `EXCEPTIONS SYSTEM_FAILURE`/`COMMUNICATION_FAILURE`
+declaradas), el resultado fue un fallo de `SYSTEM_FAILURE` con el
+mismo texto de error — es decir, un dump real dentro de nuestra
+función, no un `NOK` controlado.
+
+Causa encontrada en el código fuente de `ISU_ALL_TRIGG_OF_INSTALL_BILL`,
+rama de error (`IF SY-SUBRC <> 0`): si `X_WRITE_NO_KPI_END` está vacío
+(nuestro valor inicial, pensando que así la función gestionaba su KPI
+sola), se ejecuta un `END_KPI_PROCESS` adicional ahí mismo que el
+propio comentario del desarrollador de SAP señala como frágil ("se
+traga el último mensaje puesto") justo antes de relanzar la excepción.
+`CONTRACTBILLCONTRACTSIM` evita esa rama pasando `X_WRITE_NO_KPI_END =
+'X'`. Cambiado a `'X'` (constante `gc_true`) en nuestra llamada —
+pendiente de volver a probar para confirmar que ya no dumpa.
+
+Se acepta como pendiente no replicar `END_KPI_PROCESS` nosotros mismos
+(bookkeeping de monitorización, no afecta a si se genera el documento).
+
 ## Pendiente / no verificado
 
 - Qué hacer si `YT_ETRG_ERROR` viene con contenido pero `SY-SUBRC = 0`
