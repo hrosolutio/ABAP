@@ -118,11 +118,27 @@ Verificada su interfaz y su código fuente completo. Puntos clave:
   propia función internamente.
 - `YT_BILLDOC_NUMBER` (TABLES, estructura `ISU_BILLDOC_NUMBER` —
   verificada en SE11: un simple `CHAR12`, campo `BELNR`) se cablea
-  directamente como la tabla de salida del RFC. Se descarta exponer
+  directamente como la salida del RFC. Se descarta exponer
   `Y_RTP_BILLDOC` (`ISU_T_RTP_BILLDOC_NUMBER`): además del `BELNR`
   trae datos técnicos del motor de tarificación (`Y_RTPINTF`) con un
   componente `EXEC` que es una **referencia a objeto** — no se puede
   serializar por RFC.
+
+## ET_BELNR: EXPORTING moderno, no TABLES clásico (10/12/2026)
+
+`ISU_BILLDOC_NUMBER` es una estructura, no un tipo tabla — para la
+sección `TABLES` clásica de `ISU_ALL_TRIGG_OF_INSTALL_BILL` eso basta
+(SAP trata una estructura ahí como tabla estándar de esa línea por
+debajo), pero para nuestro propio RFC no tiene sentido seguir ese
+patrón antiguo. Se encontró **`T_BC_BELNR_SIM`**, un tipo tabla
+estándar de línea `ISU_BILLDOC_NUMBER` (confirmado en SE11, y usado
+también así internamente por `ISU_ALL_TRIGG_OF_INSTALL_BILL` para su
+variable `KPI_BILLDOC_NUMBER`) — con eso, `ET_BELNR` se expone como un
+`EXPORTING` normal y moderno, tipado `T_BC_BELNR_SIM`, en vez de una
+sección `TABLES`. La llamada a `ISU_ALL_TRIGG_OF_INSTALL_BILL` sigue
+pasando `et_belnr` tal cual a su parámetro `TABLES yt_billdoc_number`
+(sigue siendo una tabla estándar internamente, compatible en tipo de
+línea), así que no cambia nada ahí.
 
 ## Pendiente / no verificado
 

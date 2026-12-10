@@ -42,7 +42,7 @@ docs/
 | `I_ABRDATS` | Import | `ETRG-ABRDATS` | Sí | Fecha de facturación |
 | `E_RESULT` | Export | `CHAR3` | — | `OK` / `NOK` |
 | `ES_ERROR` | Export | `ZFI_DE_XX_WS_ERROR` (`CODE`, `DESCRIPTION`) | — | Mensaje de SAP y código, informado **solo en el caso NOK** (decisión del usuario, igual que en `zfi_fm_invoice_reprint`) |
-| `ET_BELNR` | Export (tabla) | `ISU_BILLDOC_NUMBER` | — | Documento(s) de cálculo/facturación generados |
+| `ET_BELNR` | Export | `T_BC_BELNR_SIM` (tipo tabla estándar, línea `ISU_BILLDOC_NUMBER`) | — | Documento(s) de cálculo/facturación generados |
 
 ## Lógica implementada
 
@@ -71,7 +71,10 @@ docs/
      (obligatorio).
    - Pestaña *Export*: `E_RESULT`, `ES_ERROR` (tipo DDIC
      `ZFI_DE_XX_WS_ERROR`, reutilizado de los otros desarrollos).
-   - Pestaña *Tablas*: `ET_BELNR`, estructura `ISU_BILLDOC_NUMBER`.
+   - Pestaña *Export*: también `ET_BELNR`, tipo `T_BC_BELNR_SIM` (no
+     usar la pestaña *Tablas* clásica — `ET_BELNR` es un `EXPORTING`
+     moderno, tipado con el tipo tabla estándar `T_BC_BELNR_SIM`, cuya
+     línea es `ISU_BILLDOC_NUMBER`).
    - Pestaña *Código fuente*: pegar `src/ZFI_FM_BILLING_EXECUTE.abap`.
 4. Activar y probar contra un contrato real con triggers de
    facturación pendientes.

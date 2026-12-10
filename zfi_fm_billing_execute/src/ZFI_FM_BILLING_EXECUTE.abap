@@ -7,8 +7,7 @@ FUNCTION zfi_fm_billing_execute.
 *"  EXPORTING
 *"     VALUE(E_RESULT) TYPE  CHAR3
 *"     VALUE(ES_ERROR) TYPE  ZFI_DE_XX_WS_ERROR
-*"  TABLES
-*"      ET_BELNR STRUCTURE  ISU_BILLDOC_NUMBER
+*"     VALUE(ET_BELNR) TYPE  T_BC_BELNR_SIM
 *"----------------------------------------------------------------------
 * Ejecutar cálculo en SAP (equivalente a EA00) para un único contrato.
 * Servicio RFC para SAP_ATC_0051 (Ola 2). Sin Diseño Funcional - igual
@@ -79,7 +78,13 @@ FUNCTION zfi_fm_billing_execute.
 * - YT_BILLDOC_NUMBER (TABLES, estructura ISU_BILLDOC_NUMBER, un
 *   simple CHAR12 con el número de documento - verificado en SE11) se
 *   cablea directamente como nuestra propia tabla de salida ET_BELNR,
-*   sin pasos intermedios. Se descarta exponer Y_RTP_BILLDOC
+*   sin pasos intermedios. A diferencia de YT_BILLDOC_NUMBER (sección
+*   TABLES clásica, por ser así como lo declara el estándar),
+*   ET_BELNR se expone como EXPORTING moderno, tipado con
+*   T_BC_BELNR_SIM (tipo tabla estándar de línea ISU_BILLDOC_NUMBER,
+*   confirmado en SE11 - usado también internamente en
+*   ISU_ALL_TRIGG_OF_INSTALL_BILL para KPI_BILLDOC_NUMBER). Se
+*   descarta exponer Y_RTP_BILLDOC
 *   (ISU_T_RTP_BILLDOC_NUMBER) tal cual: además del BELNR trae datos
 *   técnicos del motor de tarificación (Y_RTPINTF) con un componente
 *   que es una referencia a objeto (EXEC) - no se puede serializar por
@@ -106,8 +111,7 @@ FUNCTION zfi_fm_billing_execute.
         ls_filter       TYPE isuse_filter,
         lt_etrg_error   TYPE STANDARD TABLE OF etrg.
 
-  CLEAR: e_result, es_error.
-  REFRESH et_belnr.
+  CLEAR: e_result, es_error, et_belnr.
 
 *----------------------------------------------------------------------*
 * 1. Validación de parámetros obligatorios
