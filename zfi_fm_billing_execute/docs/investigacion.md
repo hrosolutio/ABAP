@@ -165,6 +165,51 @@ pendiente de volver a probar para confirmar que ya no dumpa.
 Se acepta como pendiente no replicar `END_KPI_PROCESS` nosotros mismos
 (bookkeeping de monitorización, no afecta a si se genera el documento).
 
+## CAMBIO DE ARQUITECTURA: clase + SUBMIT (11/12/2026)
+
+Depurado paso a paso (varias horas) el origen real del `SYSTEM_FAILURE`:
+el mensaje "Periodo superior a 31 días..." se lanza dentro de
+`ISU_ZV_00017` (variante Z de tarifa, `FUNCTION` que incluye
+`IEVARBASIC`, el include estándar de variantes IS-U) vía la macro
+estándar `MAC_MSG_PUTX`. Por su comportamiento (aparece en la barra de
+estado y aborta todo el proceso en vez de seguir a la siguiente línea),
+es casi seguro un `MESSAGE TYPE A` ("Abbruch"). Confirmado contra
+`EA00` estándar: con el mismo contrato/fecha, da el mismo mensaje pero
+de forma controlada (log + "Procesamiento de contrato ... cancelado" +
+"Fin del cálculo") — porque `EA00` SÍ tiene una pantalla a la que el
+aborto puede volver.
+
+Confirmado con el report de prueba (`CALL FUNCTION
+'ZFI_FM_BILLING_EXECUTE' DESTINATION 'NONE'` con `EXCEPTIONS
+SYSTEM_FAILURE`/`COMMUNICATION_FAILURE` declaradas): el mismo mensaje
+llega, pero como excepción `SYSTEM_FAILURE` del protocolo RFC — se
+escapa de la función entera, nunca llega a nuestro propio `IF sy-subrc
+<> 0`. Ni `X_WRITE_NO_KPI_END = 'X'` ni `DEQUEUE_ALL` (probado por
+analogía con `zfa_fm_calcular_fraudes`, que usa ese patrón para un
+problema de bloqueos distinto) cambiaron nada — confirma que no es
+ajustable desde nuestra propia llamada.
+
+**Solución**: mover la lógica real a una clase
+(`ZCL_FI_BILLING_EXECUTE`, mismo patrón que `ZCL_FA_CALCULO_FRAUDES`),
+e invocarla desde `ZFI_FM_BILLING_EXECUTE` vía
+`SUBMIT zfi_r_billing_exec_run ... AND RETURN` en vez de llamarla
+directamente. El `SUBMIT` le da al aborto una pantalla a la que volver
+sin tirar abajo la llamada RFC. Si el report nunca exporta su
+resultado (porque abortó antes), `ZFI_FM_BILLING_EXECUTE` lo detecta
+(`E_RESULT` vacío tras el `IMPORT`) y reconstruye el error real desde
+`SY-MSGID`/`MSGNO`/`MSGTY`, que siguen vivos tras el aborto.
+
+Nota: `CALL FUNCTION ... DESTINATION 'NONE'` (como en
+`zfa_fm_calcular_fraudes`) **no sirve aquí** — ese patrón resuelve
+choques de bloqueos (una sesión ya tiene `ENQUEUE` de facturación
+activo y otra choca), no el problema de "necesita una pantalla a la
+que abortar". Ya lo probamos (es básicamente lo que hace
+`ZTEST_BILLING_EXECUTE`) y seguía dando `SYSTEM_FAILURE`.
+
+**Pendiente**: confirmar en QA que el mecanismo del `SUBMIT` funciona
+de verdad contra el caso real (contrato `3004151019`, `ABRDATS
+20261124`).
+
 ## Pendiente / no verificado
 
 - Qué hacer si `YT_ETRG_ERROR` viene con contenido pero `SY-SUBRC = 0`
