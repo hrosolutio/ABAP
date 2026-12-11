@@ -189,15 +189,12 @@ analogía con `zfa_fm_calcular_fraudes`, que usa ese patrón para un
 problema de bloqueos distinto) cambiaron nada — confirma que no es
 ajustable desde nuestra propia llamada.
 
-**Solución**: mover la lógica real a una clase
-(`ZCL_FI_BILLING_EXECUTE`, mismo patrón que `ZCL_FA_CALCULO_FRAUDES`),
-e invocarla desde `ZFI_FM_BILLING_EXECUTE` vía
+**Intento de solución (probado y revertido)**: se movió la lógica real
+a una clase (`ZCL_FI_BILLING_EXECUTE`, mismo patrón que
+`ZCL_FA_CALCULO_FRAUDES`), invocada desde `ZFI_FM_BILLING_EXECUTE` vía
 `SUBMIT zfi_r_billing_exec_run ... AND RETURN` en vez de llamarla
-directamente. El `SUBMIT` le da al aborto una pantalla a la que volver
-sin tirar abajo la llamada RFC. Si el report nunca exporta su
-resultado (porque abortó antes), `ZFI_FM_BILLING_EXECUTE` lo detecta
-(`E_RESULT` vacío tras el `IMPORT`) y reconstruye el error real desde
-`SY-MSGID`/`MSGNO`/`MSGTY`, que siguen vivos tras el aborto.
+directamente, para darle al aborto una pantalla a la que volver sin
+tirar abajo la llamada RFC.
 
 Nota: `CALL FUNCTION ... DESTINATION 'NONE'` (como en
 `zfa_fm_calcular_fraudes`) **no sirve aquí** — ese patrón resuelve
@@ -206,9 +203,35 @@ activo y otra choca), no el problema de "necesita una pantalla a la
 que abortar". Ya lo probamos (es básicamente lo que hace
 `ZTEST_BILLING_EXECUTE`) y seguía dando `SYSTEM_FAILURE`.
 
-**Pendiente**: confirmar en QA que el mecanismo del `SUBMIT` funciona
-de verdad contra el caso real (contrato `3004151019`, `ABRDATS
-20261124`).
+**Probado en QA (11/12/2026) y REVERTIDO**: llamando a
+`ZFI_FM_BILLING_EXECUTE` (la propia RFC) con `DESTINATION 'NONE'` —
+que es la forma correcta de simular cómo llama MuleSoft de verdad, no
+probarlo solo por `SE37` en modo diálogo — el `SUBMIT` seguía
+necesitando intervención manual (aceptar el popup de KPI/Emma, volver
+atrás de la pantalla en blanco con el error) antes de devolver
+control. Para una llamada RFC real sin nadie delante, esto se habría
+quedado colgado esperando un clic que nunca llega — peor que el
+`SYSTEM_FAILURE` de antes. Y encima, al volver del `SUBMIT`,
+`SY-MSGID`/`MSGNO`/`MSGTY` ya estaban vacíos (el retorno de pantalla
+los limpia) — ni siquiera se recuperaba el mensaje genérico de
+respaldo. Revertido a la versión directa (sin clase, sin `SUBMIT`).
+
+**Decisión final**: se acepta `SYSTEM_FAILURE` como el comportamiento
+esperado para este escenario — no es arreglable desde nuestro propio
+código sin reintroducir interactividad. Documentado en el `.abap` y en
+el README: quien llame a este RFC debe declarar y capturar
+`SYSTEM_FAILURE`/`COMMUNICATION_FAILURE` además de `E_RESULT`/`ES_ERROR`.
+
+**Pendiente, importante**: la prueba que confirmó que `SYSTEM_FAILURE`
+trae el mensaje real de forma limpia se hizo con un **programa ABAP**
+como llamador (`ZTEST_BILLING_EXECUTE`, usando `CALL FUNCTION ...
+EXCEPTIONS system_failure = 1 MESSAGE lv_msg`) — esa sintaxis de
+captura del mensaje es propia de ABAP. MuleSoft no llama con ABAP,
+llama con su conector JCo (Java), y no sabemos si el objeto de
+excepción que JCo expone para un `SYSTEM_FAILURE` trae el mismo texto
+completo o algo más genérico. **Hay que pedirle a MuleSoft que pruebe
+a llamar contra el caso real que falla** (`I_VERTRAG = 3004151019`,
+`I_ABRDATS = 20261124`) y confirme qué ve exactamente en su lado.
 
 ## Pendiente / no verificado
 

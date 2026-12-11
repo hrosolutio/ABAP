@@ -29,21 +29,10 @@ selección).
 ```
 src/
   LZFI_FG_BILL_EXECTOP.abap     Include TOP del grupo de función (constantes globales)
-  ZFI_FM_BILLING_EXECUTE.abap   Código fuente del módulo de función RFC (envoltorio fino)
-  ZCL_FI_BILLING_EXECUTE.abap   Clase con la lógica de negocio real (método EJECUTAR)
-  ZFI_R_BILLING_EXEC_RUN.abap   Report envoltorio de pantalla (SUBMIT ... AND RETURN)
+  ZFI_FM_BILLING_EXECUTE.abap   Código fuente del módulo de función RFC
 docs/
   investigacion.md              Traza de la investigación (no hay DF de origen)
 ```
-
-**Arquitectura (cambio del 11/12/2026)**: a diferencia de
-`zfi_fm_invoice_reprint` (todo el código en el propio FM), aquí la
-lógica de negocio vive en una **clase** (`ZCL_FI_BILLING_EXECUTE`,
-mismo patrón que `ZCL_FA_CALCULO_FRAUDES` de otro desarrollo del
-repositorio), y el RFC la invoca indirectamente vía
-`SUBMIT ... AND RETURN` sobre un report envoltorio
-(`ZFI_R_BILLING_EXEC_RUN`), no llamándola directamente. El motivo es
-técnico, no de estilo — ver la sección "Por qué el SUBMIT" más abajo.
 
 ## Interfaz del servicio
 
@@ -70,7 +59,7 @@ técnico, no de estilo — ver la sección "Por qué el SUBMIT" más abajo.
 5. Si no se generó ningún documento → `NOK`. Si no, `COMMIT WORK` y
    `E_RESULT = 'OK'` (sin rellenar `ES_ERROR`).
 
-## Por qué el SUBMIT (no es solo estilo)
+## Limitación conocida: errores tipo "Periodo superior a 31 días"
 
 Probado en QA (10-11/12/2026): para contratos cuyo periodo pendiente
 de facturar supera los 31 días en ciertas variantes de tarifa (Tarifa
@@ -82,35 +71,39 @@ volver al abortar — en una llamada RFC pura (sin pantalla) esto se
 escapa de la función entera como una excepción `SYSTEM_FAILURE` del
 propio protocolo RFC, no como un `NOK` nuestro (confirmado llamando con
 `CALL FUNCTION 'ZFI_FM_BILLING_EXECUTE' DESTINATION 'NONE'` con
-`EXCEPTIONS SYSTEM_FAILURE`/`COMMUNICATION_FAILURE` declaradas: el
-mensaje real llegaba, pero como fallo de comunicación RFC, no como
-`ES_ERROR`).
+`EXCEPTIONS SYSTEM_FAILURE`/`COMMUNICATION_FAILURE` declaradas: devuelve
+`sy-subrc=1` y el texto real del error, de forma limpia y no
+interactiva — esto SÍ replica fielmente cómo llamará MuleSoft de
+verdad).
 
-Ni cambiar `X_WRITE_NO_KPI_END` ni soltar bloqueos (`DEQUEUE_ALL`,
-patrón usado en otro desarrollo del repositorio para un problema
-distinto, de bloqueos) cambiaron nada — confirma que no es algo que se
-pueda arreglar ajustando parámetros de nuestra propia llamada.
+Se probaron y descartaron dos vías para intentar capturarlo como `NOK`
+propio:
+- `X_WRITE_NO_KPI_END = 'X'` y soltar bloqueos (`DEQUEUE_ALL`, patrón
+  usado en otro desarrollo del repositorio para un problema distinto,
+  de bloqueos de sesión) — no cambiaron nada.
+- Envolver la llamada en `SUBMIT ... AND RETURN` (a un report que
+  llamaba a una clase con la lógica, para darle al aborto una pantalla
+  a la que volver) — probado con `DESTINATION 'NONE'` (la forma
+  correcta de simular una llamada RFC real): seguía necesitando
+  intervención manual (aceptar un popup, volver atrás de una pantalla)
+  y encima se perdía el mensaje real. Revertido.
 
-Solución: `ZFI_FM_BILLING_EXECUTE` invoca la lógica real
-(`ZCL_FI_BILLING_EXECUTE=>EJECUTAR`) indirectamente, vía
-`SUBMIT zfi_r_billing_exec_run ... AND RETURN` — el report le da al
-aborto una pantalla a la que volver, sin tirar abajo la llamada RFC
-entera. Si el report nunca llega a exportar su resultado a memoria
-(porque abortó antes), `ZFI_FM_BILLING_EXECUTE` lo detecta y
-reconstruye el error real a partir de `SY-MSGID`/`MSGNO`/`MSGTY`, que
-siguen vivos tras el aborto. **Pendiente de confirmar en QA que este
-mecanismo funciona de verdad** contra el caso real de los 31 días.
+**Decisión**: se acepta esta limitación como propia del motor estándar
+de facturación, no arreglable desde nuestro propio código sin
+reintroducir interactividad. Quien llame a este RFC (MuleSoft, vía su
+conector JCo) debe declarar y capturar las excepciones estándar
+`SYSTEM_FAILURE` y `COMMUNICATION_FAILURE` (con su `MESSAGE`), además
+de leer `E_RESULT`/`ES_ERROR` normalmente — para este escenario
+concreto, el error de negocio real les llegará por esa vía en vez de
+por `ES_ERROR`, pero el texto es igual de útil y se puede tratar en su
+código igual que un `NOK`.
 
 ## Instalación en SAP (SE80 / SE37)
 
 1. Crear el grupo de función **`ZFI_FG_BILL_EXEC`**.
 2. Sustituir el contenido del include TOP del grupo
    (`LZFI_FG_BILL_EXECTOP`) por `src/LZFI_FG_BILL_EXECTOP.abap`.
-3. Crear la clase **`ZCL_FI_BILLING_EXECUTE`** (SE24) con el contenido
-   de `src/ZCL_FI_BILLING_EXECUTE.abap`.
-4. Crear el report **`ZFI_R_BILLING_EXEC_RUN`** (SE38, "Programa
-   ejecutable") con el contenido de `src/ZFI_R_BILLING_EXEC_RUN.abap`.
-5. Crear el módulo de función **`ZFI_FM_BILLING_EXECUTE`** dentro del
+3. Crear el módulo de función **`ZFI_FM_BILLING_EXECUTE`** dentro del
    grupo:
    - Atributos: marcar **"Módulo de función remoto"** (RFC).
    - Pestaña *Import*: `I_VERTRAG` (obligatorio), `I_ABRDATS`
@@ -122,16 +115,14 @@ mecanismo funciona de verdad** contra el caso real de los 31 días.
      moderno, tipado con el tipo tabla estándar `T_BC_BELNR_SIM`, cuya
      línea es `ISU_BILLDOC_NUMBER`).
    - Pestaña *Código fuente*: pegar `src/ZFI_FM_BILLING_EXECUTE.abap`.
-6. Activar todo y probar contra un contrato real con triggers de
+4. Activar y probar contra un contrato real con triggers de
    facturación pendientes.
 
 ## Pendiente / a definir con el cliente
 
-- **Pendiente de confirmar en QA el mecanismo del `SUBMIT`** frente al
-  caso real de los 31 días (contrato `3004151019`, `ABRDATS
-  20261124`): que `E_RESULT = 'NOK'` con el mensaje real en
-  `ES_ERROR-DESCRIPTION`, en vez de una excepción `SYSTEM_FAILURE`.
-
+- Confirmar con MuleSoft que su conector captura correctamente
+  `SYSTEM_FAILURE`/`COMMUNICATION_FAILURE` (ver limitación conocida
+  arriba) y que el mensaje llega legible a su lado.
 - **No probado todavía en SE37** contra el sistema real — primera
   versión completa, pendiente de la primera prueba.
 - Qué hacer si `YT_ETRG_ERROR` viene con contenido pero la llamada no
