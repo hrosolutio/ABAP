@@ -90,19 +90,40 @@ propio:
 
 **MuleSoft necesita los campos del RFC siempre rellenos** (no acepta
 tratar `SYSTEM_FAILURE` como alternativa a `ES_ERROR`), así que esta
-limitación no se puede dejar así. **Hipótesis en curso (14/12/2026)**:
-`MODULE PAI_100` de `SAPLEA02`, antes de llamar a
-`PROCESS_BILL_SELECTION`, abre un log de aplicación (BAL) con
-`MSG_OPEN` (objeto `'IU00'`). Las macros `MAC_MSG_*` puede que
-comprueben si hay un handle de este tipo abierto antes de decidir si
-registran el mensaje de forma controlada (como en `EA00`) o abortan en
-bruto (nuestro caso, al no abrir nunca este log). Replicado: se abre
-el log con `MSG_OPEN` (`X_NO_DIALOG = 'X'`, que `PAI_100` no usa por
-ser interactivo pero aquí hace falta para no necesitar confirmación
-manual) antes de llamar a `ISU_ALL_TRIGG_OF_INSTALL_BILL`, y se cierra
-con `MSG_CLOSE` (guardando el log, sin la parte de "mostrar
-protocolo") al final, pase lo que pase. **Pendiente de confirmar en QA**
-que esto evita el `SYSTEM_FAILURE` para el caso real de los 31 días.
+limitación no se podía dejar así.
+
+**Solución confirmada en QA (14/12/2026)**: `MODULE PAI_100` de
+`SAPLEA02`, antes de llamar a `PROCESS_BILL_SELECTION`, abre un log de
+aplicación (BAL) con `MSG_OPEN` (objeto `'IU00'`). Las macros
+`MAC_MSG_*` comprueban si hay un handle de este tipo abierto antes de
+decidir si registran el mensaje de forma controlada (como en `EA00`) o
+abortan en bruto (nuestro caso original, al no abrir nunca este log).
+Replicado: se abre el log con `MSG_OPEN` (`X_NO_DIALOG = 'X'`, que
+`PAI_100` no usa por ser interactivo pero aquí hace falta para no
+necesitar confirmación manual) antes de llamar a
+`ISU_ALL_TRIGG_OF_INSTALL_BILL`, y se cierra con `MSG_PREPARE_CLOSE` +
+`MSG_ACTION` (guardando el log) + `MSG_CLOSE` al final, pase lo que
+pase. **Probado con una llamada RFC real** (vía destino RFC desde
+SE37, no SE37 interactivo) contra el contrato con el problema de los
+31 días: ya no se cuelga ni escapa como `SYSTEM_FAILURE`; devuelve
+`E_RESULT = 'NOK'` limpio.
+
+**Mensaje específico vs. genérico**: con el fix anterior el error ya
+no rompe la RFC, pero el mensaje capturado en `SY-MSGID`/`MSGNO` no es
+el original ("Periodo superior a 31 días...", `ZFA_MC_001` 055), sino
+uno genérico (`AJ` 097, "error en variante X esquema Y"), porque
+`ISU_SCHEMA_EXECUTE` sobrescribe `SY-MSGID`/`MSGNO` con ese mensaje
+genérico antes de relanzar la excepción `GENERAL_FAULT`. Para
+recuperar el mensaje original se lee el log BAL que hemos abierto
+nosotros mismos: `BAL_DB_SEARCH` (filtro objeto `'IU00'` +
+`EXTNUMBER` = número de run de facturación) → `BAL_DB_LOAD` →
+`BAL_LOG_MSG_READ` por cada mensaje (ordenados por `MSGNUMBER`
+ascendente), tomando el primer mensaje de tipo `A` o `E` con texto
+renderizado (`E_TXT_MSG`) no vacío — se asume que es el mensaje
+original, registrado antes que el genérico de `ISU_SCHEMA_EXECUTE`. Si
+la lectura del log no da nada útil, se usa como respaldo el mensaje
+genérico enriquecido con `SY-MSGV1`/`MSGV2` (capturados justo después
+del fallo, antes de que las llamadas a BAL puedan pisar `SY-MSG*`).
 
 ## Instalación en SAP (SE80 / SE37)
 

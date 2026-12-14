@@ -116,20 +116,31 @@ FUNCTION zfi_fm_billing_execute.
 * atrás de una pantalla) y se perdía el mensaje real. Inviable para
 * una llamada RFC sin nadie delante.
 *
-* HIPÓTESIS EN CURSO (14/12/2026), basada en MODULE PAI_100 de
+* SOLUCIÓN CONFIRMADA EN QA (14/12/2026), basada en MODULE PAI_100 de
 * SAPLEA02: antes de llamar a PROCESS_BILL_SELECTION, PAI_100 abre un
 * log de aplicación (BAL) con PERFORM MSG_OPEN (CALL FUNCTION
 * 'MSG_OPEN', objeto 'IU00' = CO_MSG_APPL_LOG_BI). Las macros
-* MAC_MSG_* puede que comprueben si hay un handle de este tipo abierto
-* antes de decidir cómo tratar un mensaje - con uno abierto (como en
-* EA00), lo registran en el log y relanzan la excepción con
-* normalidad; sin ninguno abierto (nuestro caso hasta ahora), caen al
-* comportamiento de aborto crudo. Se replica aquí: MSG_OPEN (con
-* X_NO_DIALOG = 'X', que PAI_100 no usa por ser interactivo pero
-* nosotros sí necesitamos) antes de llamar al motor, y MSG_CLOSE
-* (guardando el log, sin la parte de "mostrar protocolo") al final,
-* pase lo que pase. PENDIENTE DE CONFIRMAR EN QA que esto evita el
-* SYSTEM_FAILURE para el caso real de los 31 días.
+* MAC_MSG_* comprueban si hay un handle de este tipo abierto antes de
+* decidir cómo tratar un mensaje - con uno abierto (como en EA00), lo
+* registran en el log y relanzan la excepción con normalidad; sin
+* ninguno (nuestro caso hasta el 14/12/2026), caían al aborto crudo.
+* Replicado aquí: MSG_OPEN (con X_NO_DIALOG = 'X', que PAI_100 no usa
+* por ser interactivo pero nosotros sí necesitamos) antes de llamar al
+* motor, y MSG_CLOSE (guardando el log) al final, pase lo que pase.
+* CONFIRMADO EN QA (probando con destino RFC, no solo SE37 en modo
+* diálogo): ya no da SYSTEM_FAILURE, vuelve NOK limpio.
+*
+* MENSAJE ESPECÍFICO vs. GENÉRICO: el mensaje que llega por SY-MSG*
+* tras la excepción no es el original ("Periodo superior a 31
+* días..."), es uno genérico de envoltura que pone ISU_SCHEMA_EXECUTE
+* para CUALQUIER fallo de variante (AJ 097, "error en la variante X
+* del esquema Y") - sobrescribe SY-MSGID/MSGNO antes de relanzar la
+* excepción. El mensaje original SÍ queda en el log BAL que abrimos
+* con MSG_OPEN, así que se lee de ahí (BAL_DB_SEARCH + BAL_DB_LOAD +
+* BAL_LOG_MSG_READ, tomando el primer mensaje de tipo error/aborto -
+* el original, logueado antes del genérico) - si por lo que sea el log
+* no trae nada útil, se cae al mensaje genérico (con SY-MSGV1/MSGV2,
+* el nombre de la variante/esquema) como respaldo.
 *
 * NO VERIFICADO / PENDIENTE:
 * - END_KPI_PROCESS no se llama (ver nota de X_WRITE_NO_KPI_END arriba)
@@ -151,14 +162,28 @@ FUNCTION zfi_fm_billing_execute.
 *   insuficiente.
 *----------------------------------------------------------------------*
 
-  DATA: ls_ever         TYPE ever,
-        lv_billingrunno TYPE erch-billingrunno,
-        ls_filter       TYPE isuse_filter,
-        lt_etrg_error   TYPE STANDARD TABLE OF etrg,
-        lv_msg_handle   TYPE emsg_gen-handle,
-        ls_msg_parm     TYPE eemsg_parm_open,
-        lv_log_changed  TYPE regen-kennzx,
-        lv_desc         TYPE string.
+  DATA: ls_ever          TYPE ever,
+        lv_billingrunno  TYPE erch-billingrunno,
+        ls_filter        TYPE isuse_filter,
+        lt_etrg_error    TYPE STANDARD TABLE OF etrg,
+        lv_msg_handle    TYPE emsg_gen-handle,
+        ls_msg_parm      TYPE eemsg_parm_open,
+        lv_log_changed   TYPE regen-kennzx,
+        lv_desc          TYPE string,
+        ls_log_filter    TYPE bal_s_lfil,
+        ls_obj_range     LIKE LINE OF ls_log_filter-object,
+        ls_ext_range     LIKE LINE OF ls_log_filter-extnumber,
+        lt_log_header    TYPE balhdr_t,
+        lt_bal_loghandle TYPE bal_t_logh,
+        lt_bal_msghandle TYPE bal_t_msgh,
+        ls_bal_msghandle TYPE balmsghndl,
+        ls_bal_msg       TYPE bal_s_msg,
+        lv_bal_msg_text  TYPE c LENGTH 200,
+        lv_fb_msgid      TYPE sy-msgid,
+        lv_fb_msgno      TYPE sy-msgno,
+        lv_fb_msgty      TYPE sy-msgty,
+        lv_fb_msgv1      TYPE sy-msgv1,
+        lv_fb_msgv2      TYPE sy-msgv2.
 
   CLEAR: e_result, es_error, et_belnr.
 
@@ -309,10 +334,89 @@ FUNCTION zfi_fm_billing_execute.
       OTHERS            = 2.
 
   IF sy-subrc <> 0.
-    e_result             = 'NOK'.
-    es_error-code        = |{ sy-subrc }|.
-    IF sy-msgid IS NOT INITIAL.
-      lv_desc = |Error SAP { sy-msgid } { sy-msgno } (tipo { sy-msgty }): { sy-msgv1 } { sy-msgv2 }|.
+    e_result      = 'NOK'.
+    es_error-code = |{ sy-subrc }|.
+
+*   Guardar YA los campos SY-MSG* como respaldo: ISU_SCHEMA_EXECUTE
+*   sobrescribe SY-MSGID/MSGNO con un mensaje genérico de envoltura
+*   antes de relanzar la excepción (ver cabecera) - el mensaje
+*   ORIGINAL específico (p.ej. "Periodo superior a 31 días...") ya no
+*   está en SY-MSG* a estas alturas, pero sí en el log de aplicación
+*   (BAL) que hemos abierto con MSG_OPEN. Las llamadas siguientes para
+*   leer ese log pueden a su vez pisar SY-MSG*, así que guardamos el
+*   respaldo (el mensaje genérico) antes de tocar nada más.
+    lv_fb_msgid = sy-msgid.
+    lv_fb_msgno = sy-msgno.
+    lv_fb_msgty = sy-msgty.
+    lv_fb_msgv1 = sy-msgv1.
+    lv_fb_msgv2 = sy-msgv2.
+
+*   Buscar el mensaje específico real en el log de aplicación que
+*   abrimos en el paso 4 (objeto 'IU00', número externo = nuestro
+*   billingrunno). Se toma el primer mensaje de tipo error/aborto
+*   (el original, logueado antes del genérico de envoltura).
+    CLEAR: lv_bal_msg_text, ls_log_filter.
+    ls_obj_range-sign   = 'I'.
+    ls_obj_range-option = 'EQ'.
+    ls_obj_range-low    = 'IU00'.
+    APPEND ls_obj_range TO ls_log_filter-object.
+
+    ls_ext_range-sign   = 'I'.
+    ls_ext_range-option = 'EQ'.
+    ls_ext_range-low    = lv_billingrunno.
+    APPEND ls_ext_range TO ls_log_filter-extnumber.
+
+    CALL FUNCTION 'BAL_DB_SEARCH'
+      EXPORTING
+        i_s_log_filter     = ls_log_filter
+      IMPORTING
+        e_t_log_header     = lt_log_header
+      EXCEPTIONS
+        log_not_found      = 1
+        no_filter_criteria = 2
+        OTHERS              = 3.
+
+    IF sy-subrc = 0.
+      CALL FUNCTION 'BAL_DB_LOAD'
+        EXPORTING
+          i_t_log_header     = lt_log_header
+        IMPORTING
+          e_t_log_handle     = lt_bal_loghandle
+          e_t_msg_handle     = lt_bal_msghandle
+        EXCEPTIONS
+          no_logs_specified  = 1
+          log_not_found      = 2
+          log_already_loaded = 3
+          OTHERS              = 4.
+
+      IF sy-subrc = 0.
+        SORT lt_bal_msghandle BY msgnumber ASCENDING.
+        LOOP AT lt_bal_msghandle INTO ls_bal_msghandle.
+          CLEAR: ls_bal_msg, lv_bal_msg_text.
+          CALL FUNCTION 'BAL_LOG_MSG_READ'
+            EXPORTING
+              i_s_msg_handle = ls_bal_msghandle
+            IMPORTING
+              e_s_msg        = ls_bal_msg
+              e_txt_msg      = lv_bal_msg_text
+            EXCEPTIONS
+              log_not_found = 1
+              msg_not_found = 2
+              OTHERS        = 3.
+          IF sy-subrc = 0
+             AND ( ls_bal_msg-msgty = 'A' OR ls_bal_msg-msgty = 'E' )
+             AND lv_bal_msg_text IS NOT INITIAL.
+            EXIT.
+          ENDIF.
+          CLEAR lv_bal_msg_text.
+        ENDLOOP.
+      ENDIF.
+    ENDIF.
+
+    IF lv_bal_msg_text IS NOT INITIAL.
+      es_error-description = lv_bal_msg_text.
+    ELSEIF lv_fb_msgid IS NOT INITIAL.
+      lv_desc = |Error SAP { lv_fb_msgid } { lv_fb_msgno } (tipo { lv_fb_msgty }): { lv_fb_msgv1 } { lv_fb_msgv2 }|.
       es_error-description = lv_desc.
     ELSE.
       es_error-description = |Error técnico en ISU_ALL_TRIGG_OF_INSTALL_BILL (sy-subrc { sy-subrc })|.

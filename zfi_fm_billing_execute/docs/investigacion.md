@@ -253,14 +253,65 @@ llamar a `ISU_ALL_TRIGG_OF_INSTALL_BILL`, y `MSG_PREPARE_CLOSE` +
 NOK) — sin la parte de "mostrar protocolo" de `MSG_CLOSE`, que no
 interesa en RFC.
 
-**Pendiente de confirmar en QA** que esto evita el `SYSTEM_FAILURE`
-para el caso real de los 31 días (contrato `3004151019`, `ABRDATS
-20261124`), probando con `DESTINATION 'NONE'` (no solo por `SE37` en
-modo diálogo, que no es representativo de cómo llama MuleSoft de
-verdad).
+**Confirmado en QA (14/12/2026)**, probando con destino RFC real desde
+SE37 (no SE37 en modo diálogo) contra el caso real de los 31 días
+(contrato `3004151019`, `ABRDATS 20261124`): ya NO se cuelga ni escapa
+como `SYSTEM_FAILURE`. Resultado observado: `E_RESULT = 'NOK'`,
+`ES_ERROR-CODE = '001'`, `ES_ERROR-DESCRIPTION = "Error SAP AJ 097
+(tipo E)"`, `ET_BELNR` con 0 entradas. La hipótesis MSG_OPEN/MSG_CLOSE
+queda confirmada para el problema del aborto/`SYSTEM_FAILURE`.
+
+## Mensaje genérico vs. mensaje específico (14/12/2026)
+
+El resultado anterior es limpio (`NOK` en vez de `SYSTEM_FAILURE`),
+pero el mensaje (`AJ` 097) no es el original de negocio ("Periodo
+superior a 31 días...", `ZFA_MC_001` 055) sino el genérico que
+`ISU_SCHEMA_EXECUTE` construye en su rama `WHEN OTHERS`:
+
+```
+mac_msg_text 'ISU_BI_009' ...
+mac_err_parm '097' 'AJ' wss-programm wss-schemanr ... general_fault
+```
+
+Esto sobrescribe `SY-MSGID`/`SY-MSGNO` con `AJ`/`097` antes de
+relanzar `GENERAL_FAULT`, perdiendo el mensaje original de
+`SY-MSG*` — aunque el mensaje original SÍ queda grabado en el log BAL
+que abrimos nosotros con `MSG_OPEN`, porque se registra antes de que
+`ISU_SCHEMA_EXECUTE` lo sobrescriba.
+
+El usuario pidió explícitamente la solución completa (recuperar el
+mensaje real), no un parche barato (enriquecer el genérico con
+`SY-MSGV1`/`MSGV2`). Implementado así:
+
+1. Nada más fallar `ISU_ALL_TRIGG_OF_INSTALL_BILL`, se guardan
+   `SY-MSGID`/`MSGNO`/`MSGTY`/`MSGV1`/`MSGV2` en variables locales
+   (`lv_fb_*`) — de respaldo, y porque las llamadas BAL siguientes
+   pueden pisar `SY-MSG*`.
+2. Se construye un filtro BAL (`BAL_S_LFIL`) por objeto `'IU00'` +
+   `EXTNUMBER` = número de run de facturación (el mismo que se pasó a
+   `MSG_OPEN`).
+3. `BAL_DB_SEARCH` (interfaz verificada en SE37) → `E_T_LOG_HEADER`.
+4. `BAL_DB_LOAD` (interfaz verificada en SE37) → `E_T_LOG_HANDLE` +
+   `E_T_MSG_HANDLE` (uno por mensaje grabado en el log).
+5. Los `MSG_HANDLE` se ordenan por `MSGNUMBER` ascendente y se leen
+   uno a uno con `BAL_LOG_MSG_READ` (interfaz verificada en SE37),
+   tomando el primero de tipo `A` o `E` con `E_TXT_MSG` (texto
+   renderizado, con variables ya sustituidas) no vacío — se asume que
+   es el mensaje original de negocio, grabado antes que el genérico.
+6. Si se encuentra, `ES_ERROR-DESCRIPTION` = ese texto. Si no, se cae
+   al mensaje genérico enriquecido con `lv_fb_msgv1`/`msgv2`. Si
+   tampoco hay nada, un texto técnico genérico final.
+
+**Pendiente de confirmar en QA** (vía destino RFC real, mismo
+contrato/fecha) que `ES_ERROR-DESCRIPTION` ya contiene el mensaje
+específico ("Periodo superior a 31 días...") en vez del genérico `AJ`
+097 — no se ha probado todavía esta parte.
 
 ## Pendiente / no verificado
 
+- Confirmar en QA que la lectura del log BAL devuelve el mensaje
+  específico de negocio (ver sección anterior) — es lo único que
+  falta para dar por cerrado el caso de los 31 días.
 - Qué hacer si `YT_ETRG_ERROR` viene con contenido pero `SY-SUBRC = 0`
   (éxito parcial): tratado como NOK si no se generó ningún documento,
   OK si se generó al menos uno — hipótesis razonada, no confirmada con
@@ -271,4 +322,6 @@ verdad).
 - Autorización RFC del usuario técnico sobre `BUKRS`/`SPARTE`/región
   del contrato (al no informar `X_AUTH_IEVER`) — no verificado con un
   caso real que fuerce una autorización insuficiente.
-- Nada de esto se ha probado todavía en SE37 contra el sistema real.
+- No se ha probado todavía el camino OK (contrato sin el problema de
+  los 31 días) contra el sistema real — toda la verificación hasta
+  ahora ha sido sobre el contrato que falla.
