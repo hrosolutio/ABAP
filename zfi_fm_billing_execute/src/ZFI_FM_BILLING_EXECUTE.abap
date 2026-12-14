@@ -157,7 +157,8 @@ FUNCTION zfi_fm_billing_execute.
         lt_etrg_error   TYPE STANDARD TABLE OF etrg,
         lv_msg_handle   TYPE emsg_gen-handle,
         ls_msg_parm     TYPE eemsg_parm_open,
-        lv_log_changed  TYPE regen-kennzx.
+        lv_log_changed  TYPE regen-kennzx,
+        lv_desc         TYPE string.
 
   CLEAR: e_result, es_error, et_belnr.
 
@@ -311,7 +312,8 @@ FUNCTION zfi_fm_billing_execute.
     e_result             = 'NOK'.
     es_error-code        = |{ sy-subrc }|.
     IF sy-msgid IS NOT INITIAL.
-      es_error-description = |Error SAP { sy-msgid } { sy-msgno } (tipo { sy-msgty })|.
+      lv_desc = |Error SAP { sy-msgid } { sy-msgno } (tipo { sy-msgty }): { sy-msgv1 } { sy-msgv2 }|.
+      es_error-description = lv_desc.
     ELSE.
       es_error-description = |Error técnico en ISU_ALL_TRIGG_OF_INSTALL_BILL (sy-subrc { sy-subrc })|.
     ENDIF.
