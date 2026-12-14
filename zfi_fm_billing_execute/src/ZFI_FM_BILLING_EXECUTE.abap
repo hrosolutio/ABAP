@@ -176,6 +176,7 @@ FUNCTION zfi_fm_billing_execute.
         lt_log_header    TYPE balhdr_t,
         lt_bal_loghandle TYPE bal_t_logh,
         lt_bal_msghandle TYPE bal_t_msgh,
+        lt_bal_msgh_sort TYPE STANDARD TABLE OF balmsghndl,
         ls_bal_msghandle TYPE balmsghndl,
         ls_bal_msg       TYPE bal_s_msg,
         lv_bal_msg_text  TYPE c LENGTH 200,
@@ -390,8 +391,9 @@ FUNCTION zfi_fm_billing_execute.
           OTHERS              = 4.
 
       IF sy-subrc = 0.
-        SORT lt_bal_msghandle BY msgnumber ASCENDING.
-        LOOP AT lt_bal_msghandle INTO ls_bal_msghandle.
+        lt_bal_msgh_sort = lt_bal_msghandle.
+        SORT lt_bal_msgh_sort BY msgnumber ASCENDING.
+        LOOP AT lt_bal_msgh_sort INTO ls_bal_msghandle.
           CLEAR: ls_bal_msg, lv_bal_msg_text.
           CALL FUNCTION 'BAL_LOG_MSG_READ'
             EXPORTING
