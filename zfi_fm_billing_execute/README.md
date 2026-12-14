@@ -88,15 +88,21 @@ propio:
   intervención manual (aceptar un popup, volver atrás de una pantalla)
   y encima se perdía el mensaje real. Revertido.
 
-**Decisión**: se acepta esta limitación como propia del motor estándar
-de facturación, no arreglable desde nuestro propio código sin
-reintroducir interactividad. Quien llame a este RFC (MuleSoft, vía su
-conector JCo) debe declarar y capturar las excepciones estándar
-`SYSTEM_FAILURE` y `COMMUNICATION_FAILURE` (con su `MESSAGE`), además
-de leer `E_RESULT`/`ES_ERROR` normalmente — para este escenario
-concreto, el error de negocio real les llegará por esa vía en vez de
-por `ES_ERROR`, pero el texto es igual de útil y se puede tratar en su
-código igual que un `NOK`.
+**MuleSoft necesita los campos del RFC siempre rellenos** (no acepta
+tratar `SYSTEM_FAILURE` como alternativa a `ES_ERROR`), así que esta
+limitación no se puede dejar así. **Hipótesis en curso (14/12/2026)**:
+`MODULE PAI_100` de `SAPLEA02`, antes de llamar a
+`PROCESS_BILL_SELECTION`, abre un log de aplicación (BAL) con
+`MSG_OPEN` (objeto `'IU00'`). Las macros `MAC_MSG_*` puede que
+comprueben si hay un handle de este tipo abierto antes de decidir si
+registran el mensaje de forma controlada (como en `EA00`) o abortan en
+bruto (nuestro caso, al no abrir nunca este log). Replicado: se abre
+el log con `MSG_OPEN` (`X_NO_DIALOG = 'X'`, que `PAI_100` no usa por
+ser interactivo pero aquí hace falta para no necesitar confirmación
+manual) antes de llamar a `ISU_ALL_TRIGG_OF_INSTALL_BILL`, y se cierra
+con `MSG_CLOSE` (guardando el log, sin la parte de "mostrar
+protocolo") al final, pase lo que pase. **Pendiente de confirmar en QA**
+que esto evita el `SYSTEM_FAILURE` para el caso real de los 31 días.
 
 ## Instalación en SAP (SE80 / SE37)
 

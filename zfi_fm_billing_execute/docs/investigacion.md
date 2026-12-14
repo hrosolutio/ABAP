@@ -216,22 +216,48 @@ quedado colgado esperando un clic que nunca llega — peor que el
 los limpia) — ni siquiera se recuperaba el mensaje genérico de
 respaldo. Revertido a la versión directa (sin clase, sin `SUBMIT`).
 
-**Decisión final**: se acepta `SYSTEM_FAILURE` como el comportamiento
-esperado para este escenario — no es arreglable desde nuestro propio
-código sin reintroducir interactividad. Documentado en el `.abap` y en
-el README: quien llame a este RFC debe declarar y capturar
-`SYSTEM_FAILURE`/`COMMUNICATION_FAILURE` además de `E_RESULT`/`ES_ERROR`.
+**Aclarado por el usuario (14/12/2026)**: MuleSoft no trata
+`SYSTEM_FAILURE` como alternativa válida — espera los campos del RFC
+siempre rellenos (`E_RESULT`/`ES_ERROR`); cualquier otra cosa la
+tratan como un fallo de SAP, no como un resultado de negocio. Así que
+"aceptar la limitación" no es una opción real — hay que resolverlo de
+verdad.
 
-**Pendiente, importante**: la prueba que confirmó que `SYSTEM_FAILURE`
-trae el mensaje real de forma limpia se hizo con un **programa ABAP**
-como llamador (`ZTEST_BILLING_EXECUTE`, usando `CALL FUNCTION ...
-EXCEPTIONS system_failure = 1 MESSAGE lv_msg`) — esa sintaxis de
-captura del mensaje es propia de ABAP. MuleSoft no llama con ABAP,
-llama con su conector JCo (Java), y no sabemos si el objeto de
-excepción que JCo expone para un `SYSTEM_FAILURE` trae el mismo texto
-completo o algo más genérico. **Hay que pedirle a MuleSoft que pruebe
-a llamar contra el caso real que falla** (`I_VERTRAG = 3004151019`,
-`I_ABRDATS = 20261124`) y confirme qué ve exactamente en su lado.
+## Nueva hipótesis: MSG_OPEN/MSG_CLOSE (14/12/2026)
+
+Revisando `MODULE PAI_100` de nuevo: antes de llamar a
+`PROCESS_BILL_SELECTION`, hace `PERFORM msg_open USING msg_handle
+extnumber co_msg_appl_log_bi` — abre un log de aplicación (BAL) con
+`CALL FUNCTION 'MSG_OPEN'` (objeto `CO_MSG_APPL_LOG_BI = 'IU00'`,
+verificado en el código fuente). Hipótesis: las macros `MAC_MSG_*`
+(incluida `MAC_MSG_PUTX`, la que lanza el mensaje de los 31 días)
+puede que comprueben si hay un handle de este tipo abierto antes de
+decidir cómo tratar un mensaje de error — con uno abierto (como pasa
+siempre en `EA00`), lo registran en el log y relanzan la excepción con
+normalidad; sin ninguno (nuestro caso hasta ahora, nunca llamábamos a
+nada parecido a `MSG_OPEN`), caen al aborto crudo que estamos viendo.
+
+Verificada en SE37 la interfaz completa de `MSG_OPEN` (función
+estándar, no custom): `Y_MSG_HANDLE LIKE EMSG_GEN-HANDLE`, `XY_PARM
+TYPE EEMSG_PARM_OPEN` (campos `APPL_LOG`/`EXTNUMBER` confirmados por
+el propio `PAI_100`), y un parámetro que `PAI_100` no usa pero
+nosotros sí necesitamos: `X_NO_DIALOG` (para que no haga falta ninguna
+confirmación manual, al ser una llamada RFC sin pantalla). También
+`CO_MSG_SAVE = '017S'` (constante usada por `MSG_CLOSE` al llamar a
+`MSG_ACTION` para guardar el log).
+
+Replicado en `ZFI_FM_BILLING_EXECUTE`: `MSG_OPEN` (`X_NO_DIALOG='X'`,
+`X_LOG='X'`, `APPL_LOG='IU00'`, `EXTNUMBER=<billingrunno>`) antes de
+llamar a `ISU_ALL_TRIGG_OF_INSTALL_BILL`, y `MSG_PREPARE_CLOSE` +
+`MSG_ACTION` (guardado) + `MSG_CLOSE` al final, pase lo que pase (OK o
+NOK) — sin la parte de "mostrar protocolo" de `MSG_CLOSE`, que no
+interesa en RFC.
+
+**Pendiente de confirmar en QA** que esto evita el `SYSTEM_FAILURE`
+para el caso real de los 31 días (contrato `3004151019`, `ABRDATS
+20261124`), probando con `DESTINATION 'NONE'` (no solo por `SE37` en
+modo diálogo, que no es representativo de cómo llama MuleSoft de
+verdad).
 
 ## Pendiente / no verificado
 

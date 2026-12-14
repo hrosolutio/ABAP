@@ -98,39 +98,38 @@ FUNCTION zfi_fm_billing_execute.
 *   que es una referencia a objeto (EXEC) - no se puede serializar por
 *   RFC, y no aporta nada útil a quien llama.
 *
-* LIMITACIÓN CONOCIDA - LEER ANTES DE TOCAR ESTO (11/12/2026): para
-* contratos cuyo periodo pendiente de facturar supera los 31 días en
-* ciertas variantes de tarifa (p.ej. Tarifa Plana/PSVA, variante Z
-* ISU_ZV_00017), el motor estándar lanza un MESSAGE TYPE A ("Periodo
-* superior a 31 días...") muy adentro de la cadena, vía la macro
-* estándar MAC_MSG_PUTX del framework de variantes de IS-U. Un
-* MESSAGE TYPE A necesita una pantalla a la que volver al abortar - en
-* una llamada RFC pura (sin pantalla) esto NO se puede capturar aquí
-* como una excepción normal (ni con EXCEPTIONS general_fault/OTHERS a
-* ningún nivel): se escapa de ESTA función entera como una excepción
-* SYSTEM_FAILURE del propio protocolo RFC, con el mensaje real dentro
-* (confirmado con CALL FUNCTION 'ZFI_FM_BILLING_EXECUTE' DESTINATION
-* 'NONE' + EXCEPTIONS SYSTEM_FAILURE/COMMUNICATION_FAILURE con
-* MESSAGE declaradas: devuelve sy-subrc=1 y el texto real del error,
-* de forma limpia y no interactiva).
+* LIMITACIÓN ENCONTRADA Y EN TRATAMIENTO - LEER ANTES DE TOCAR ESTO
+* (11-14/12/2026): para contratos cuyo periodo pendiente de facturar
+* supera los 31 días en ciertas variantes de tarifa (p.ej. Tarifa
+* Plana/PSVA, variante Z ISU_ZV_00017), el motor estándar lanza un
+* MESSAGE TYPE A ("Periodo superior a 31 días...") muy adentro de la
+* cadena, vía la macro estándar MAC_MSG_PUTX del framework de
+* variantes de IS-U. Sin más, esto se escapa de esta función entera
+* como una excepción SYSTEM_FAILURE del protocolo RFC en vez de un NOK
+* nuestro (confirmado con CALL FUNCTION 'ZFI_FM_BILLING_EXECUTE'
+* DESTINATION 'NONE' + EXCEPTIONS SYSTEM_FAILURE/COMMUNICATION_FAILURE
+* con MESSAGE declaradas).
 *
 * SE INTENTÓ (11/12/2026) envolver la llamada en SUBMIT ... AND RETURN
-* (a un report que a su vez llamaba a una clase con la lógica) para
-* darle al aborto una pantalla a la que volver sin perder el control
-* en nuestro propio NOK. Probado con DESTINATION 'NONE' (la forma
-* correcta de simular cómo llamará MuleSoft de verdad, no probarlo
-* solo por SE37 en modo diálogo): el SUBMIT seguía necesitando
-* intervención manual (aceptar un popup, volver atrás de una pantalla)
-* - inviable para una llamada RFC real sin nadie delante, y además se
-* perdía hasta el mensaje real. Revertido.
+* para darle al aborto una pantalla a la que volver - revertido:
+* seguía necesitando intervención manual (aceptar un popup, volver
+* atrás de una pantalla) y se perdía el mensaje real. Inviable para
+* una llamada RFC sin nadie delante.
 *
-* DECISIÓN: se acepta esta limitación. Quien llame a este RFC (en la
-* práctica, MuleSoft vía su conector JCo) debe declarar y capturar las
-* excepciones estándar SYSTEM_FAILURE y COMMUNICATION_FAILURE (con su
-* MESSAGE), además de leer E_RESULT/ES_ERROR normalmente - para este
-* escenario concreto, el error de negocio real les llegará por esa vía
-* en vez de por ES_ERROR, pero el texto es igual de útil y se puede
-* tratar en su código igual que un NOK.
+* HIPÓTESIS EN CURSO (14/12/2026), basada en MODULE PAI_100 de
+* SAPLEA02: antes de llamar a PROCESS_BILL_SELECTION, PAI_100 abre un
+* log de aplicación (BAL) con PERFORM MSG_OPEN (CALL FUNCTION
+* 'MSG_OPEN', objeto 'IU00' = CO_MSG_APPL_LOG_BI). Las macros
+* MAC_MSG_* puede que comprueben si hay un handle de este tipo abierto
+* antes de decidir cómo tratar un mensaje - con uno abierto (como en
+* EA00), lo registran en el log y relanzan la excepción con
+* normalidad; sin ninguno abierto (nuestro caso hasta ahora), caen al
+* comportamiento de aborto crudo. Se replica aquí: MSG_OPEN (con
+* X_NO_DIALOG = 'X', que PAI_100 no usa por ser interactivo pero
+* nosotros sí necesitamos) antes de llamar al motor, y MSG_CLOSE
+* (guardando el log, sin la parte de "mostrar protocolo") al final,
+* pase lo que pase. PENDIENTE DE CONFIRMAR EN QA que esto evita el
+* SYSTEM_FAILURE para el caso real de los 31 días.
 *
 * NO VERIFICADO / PENDIENTE:
 * - END_KPI_PROCESS no se llama (ver nota de X_WRITE_NO_KPI_END arriba)
@@ -155,7 +154,10 @@ FUNCTION zfi_fm_billing_execute.
   DATA: ls_ever         TYPE ever,
         lv_billingrunno TYPE erch-billingrunno,
         ls_filter       TYPE isuse_filter,
-        lt_etrg_error   TYPE STANDARD TABLE OF etrg.
+        lt_etrg_error   TYPE STANDARD TABLE OF etrg,
+        lv_msg_handle   TYPE emsg_gen-handle,
+        ls_msg_parm     TYPE eemsg_parm_open,
+        lv_log_changed  TYPE regen-kennzx.
 
   CLEAR: e_result, es_error, et_belnr.
 
@@ -246,7 +248,45 @@ FUNCTION zfi_fm_billing_execute.
   ENDIF.
 
 *----------------------------------------------------------------------*
-* 4. Ejecución del cálculo (equivalente a CONTRACTBILLCONTRACTSIM,
+* 4. Abrir el log de aplicación (BAL) de facturación, igual que hace
+*    MODULE PAI_100 antes de llamar a PROCESS_BILL_SELECTION. Ver nota
+*    de cabecera: hipótesis de que esto es lo que le falta a nuestra
+*    llamada para que el motor trate el error de los 31 días como una
+*    excepción normal en vez de un aborto crudo. X_NO_DIALOG = 'X'
+*    (que PAI_100 no usa, por ser interactivo) para que no haga falta
+*    ninguna confirmación manual.
+*----------------------------------------------------------------------*
+  CLEAR ls_msg_parm.
+  ls_msg_parm-appl_log  = 'IU00'.
+  ls_msg_parm-extnumber = lv_billingrunno.
+
+  CALL FUNCTION 'MSG_OPEN'
+    EXPORTING
+      x_no_dialog  = gc_true
+      x_log        = gc_true
+    IMPORTING
+      y_msg_handle = lv_msg_handle
+    CHANGING
+      xy_parm      = ls_msg_parm
+    EXCEPTIONS
+      failed       = 1
+      subs_invalid = 2
+      log_invalid  = 3
+      OTHERS       = 4.
+
+  IF sy-subrc <> 0.
+    e_result             = 'NOK'.
+    es_error-code        = |{ sy-subrc }|.
+    IF sy-msgid IS NOT INITIAL.
+      es_error-description = |Error SAP { sy-msgid } { sy-msgno } (tipo { sy-msgty })|.
+    ELSE.
+      es_error-description = |Error técnico en MSG_OPEN (sy-subrc { sy-subrc })|.
+    ENDIF.
+    RETURN.
+  ENDIF.
+
+*----------------------------------------------------------------------*
+* 5. Ejecución del cálculo (equivalente a CONTRACTBILLCONTRACTSIM,
 *    camino de facturación real, X_SIMULATION = space).
 *----------------------------------------------------------------------*
   CLEAR ls_filter.
@@ -275,10 +315,7 @@ FUNCTION zfi_fm_billing_execute.
     ELSE.
       es_error-description = |Error técnico en ISU_ALL_TRIGG_OF_INSTALL_BILL (sy-subrc { sy-subrc })|.
     ENDIF.
-    RETURN.
-  ENDIF.
-
-  IF et_belnr[] IS INITIAL.
+  ELSEIF et_belnr[] IS INITIAL.
     e_result             = 'NOK'.
     es_error-code        = '102'.
     IF lt_etrg_error IS NOT INITIAL.
@@ -286,17 +323,48 @@ FUNCTION zfi_fm_billing_execute.
     ELSE.
       es_error-description = |Contrato { i_vertrag }: no se generó ningún documento de cálculo|.
     ENDIF.
-    RETURN.
+  ELSE.
+*   Resultado OK. Decisión del usuario: en el caso OK no se rellena
+*   ES_ERROR (igual que en zfi_fm_invoice_reprint). COMMIT WORK
+*   necesario: esta llamada graba documentos de cálculo/facturación
+*   reales en BD.
+    COMMIT WORK.
+    e_result = 'OK'.
   ENDIF.
 
 *----------------------------------------------------------------------*
-* 5. Resultado OK. Decisión del usuario: en el caso OK no se rellena
-*    ES_ERROR (igual que en zfi_fm_invoice_reprint). COMMIT WORK
-*    necesario: esta llamada graba documentos de cálculo/facturación
-*    reales en BD.
+* 6. Cerrar el log de aplicación, pase lo que pase (OK o NOK). Sin la
+*    parte de "mostrar protocolo" de MSG_CLOSE (MSG_ACTION con
+*    CO_MSG_DSPL) - no nos interesa en una llamada RFC.
 *----------------------------------------------------------------------*
-  COMMIT WORK.
+  CALL FUNCTION 'MSG_PREPARE_CLOSE'
+    EXPORTING
+      x_msg_handle   = lv_msg_handle
+    IMPORTING
+      y_changed      = lv_log_changed
+    EXCEPTIONS
+      not_found      = 1
+      handle_invalid = 2
+      OTHERS         = 3.
 
-  e_result = 'OK'.
+  IF lv_log_changed IS NOT INITIAL.
+    CALL FUNCTION 'MSG_ACTION'
+      EXPORTING
+        x_msg_handle         = lv_msg_handle
+        x_action             = '017S'
+      EXCEPTIONS
+        action_not_supported = 1
+        handle_invalid       = 2
+        not_found            = 3
+        OTHERS               = 4.
+  ENDIF.
+
+  CALL FUNCTION 'MSG_CLOSE'
+    EXPORTING
+      x_msg_handle   = lv_msg_handle
+    EXCEPTIONS
+      not_found      = 1
+      handle_invalid = 2
+      OTHERS         = 3.
 
 ENDFUNCTION.
