@@ -125,6 +125,17 @@ la lectura del log no da nada útil, se usa como respaldo el mensaje
 genérico enriquecido con `SY-MSGV1`/`MSGV2` (capturados justo después
 del fallo, antes de que las llamadas a BAL puedan pisar `SY-MSG*`).
 
+**Importante (probado en QA 14/12/2026)**: `BAL_DB_SEARCH`/
+`BAL_DB_LOAD` leen de base de datos, no del log todavía abierto en
+memoria. Hasta que no se guarda (`MSG_ACTION`, acción `'017S'` — lo
+que normalmente hace `MSG_CLOSE` al final) no hay nada que buscar y la
+lectura siempre caía al mensaje genérico. Por eso, en el camino de
+error, el guardado y cierre del log (`MSG_PREPARE_CLOSE` +
+`MSG_ACTION` + `COMMIT WORK` + `MSG_CLOSE`) se hace justo después de
+capturar el respaldo `SY-MSG*` y ANTES de intentar leer el log — no se
+espera al cierre general del final de la función (que ahora solo
+aplica a los caminos OK / sin documentos).
+
 ## Instalación en SAP (SE80 / SE37)
 
 1. Crear el grupo de función **`ZFI_FG_BILL_EXEC`**.

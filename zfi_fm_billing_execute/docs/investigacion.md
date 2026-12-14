@@ -302,10 +302,25 @@ mensaje real), no un parche barato (enriquecer el genérico con
    al mensaje genérico enriquecido con `lv_fb_msgv1`/`msgv2`. Si
    tampoco hay nada, un texto técnico genérico final.
 
+**Primera prueba en QA (14/12/2026)**: seguía saliendo el genérico
+(`AJ 097`). Causa encontrada: `BAL_DB_SEARCH`/`BAL_DB_LOAD` leen de
+BASE DE DATOS, no del buffer en memoria del log que abre `MSG_OPEN` —
+mientras no se guarde (`MSG_ACTION`, acción `'017S'`, lo que hace
+`MSG_CLOSE` normalmente al final) no hay nada que encontrar
+(`BAL_DB_SEARCH` devuelve `LOG_NOT_FOUND`), así que siempre caía al
+respaldo genérico. Corregido: en el camino de error se guarda y cierra
+el log (`MSG_PREPARE_CLOSE` + `MSG_ACTION` + `COMMIT WORK` +
+`MSG_CLOSE`) justo después de capturar el respaldo `SY-MSG*`, ANTES de
+intentar leer el log — ya no se espera al cierre general del final de
+la función (que ahora solo aplica a los caminos OK / sin documentos,
+controlado con una variable `LV_LOG_CLOSED` para no cerrar el mismo
+handle dos veces).
+
 **Pendiente de confirmar en QA** (vía destino RFC real, mismo
-contrato/fecha) que `ES_ERROR-DESCRIPTION` ya contiene el mensaje
-específico ("Periodo superior a 31 días...") en vez del genérico `AJ`
-097 — no se ha probado todavía esta parte.
+contrato/fecha) que con este reordenamiento `ES_ERROR-DESCRIPTION` ya
+contiene el mensaje específico ("Periodo superior a 31 días...") en
+vez del genérico `AJ` 097 — no se ha vuelto a probar todavía tras el
+fix.
 
 ## Pendiente / no verificado
 

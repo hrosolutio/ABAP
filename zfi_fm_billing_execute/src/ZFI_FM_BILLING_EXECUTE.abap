@@ -142,6 +142,18 @@ FUNCTION zfi_fm_billing_execute.
 * no trae nada útil, se cae al mensaje genérico (con SY-MSGV1/MSGV2,
 * el nombre de la variante/esquema) como respaldo.
 *
+* IMPORTANTE (probado en QA 14/12/2026): BAL_DB_SEARCH/BAL_DB_LOAD
+* leen de BASE DE DATOS, no del buffer en memoria del log que abre
+* MSG_OPEN. Mientras no se guarde (MSG_ACTION, acción de guardar '017S'
+* - lo que hace MSG_CLOSE normalmente al final), BAL_DB_SEARCH no
+* encuentra nada (LOG_NOT_FOUND) y se cae siempre al genérico. Por eso
+* aquí, en el camino de error, se guarda y cierra el log (MSG_PREPARE_
+* CLOSE + MSG_ACTION + COMMIT WORK + MSG_CLOSE) INMEDIATAMENTE después
+* de capturar el respaldo SY-MSG*, ANTES de intentar leer el log - no
+* se espera al cierre general del paso 6 (que ahora solo aplica a los
+* caminos OK / sin documentos, controlado con LV_LOG_CLOSED para no
+* cerrar el mismo handle dos veces).
+*
 * NO VERIFICADO / PENDIENTE:
 * - END_KPI_PROCESS no se llama (ver nota de X_WRITE_NO_KPI_END arriba)
 *   - la instalación podría quedar marcada como "en proceso" en algún
@@ -184,7 +196,8 @@ FUNCTION zfi_fm_billing_execute.
         lv_fb_msgno      TYPE sy-msgno,
         lv_fb_msgty      TYPE sy-msgty,
         lv_fb_msgv1      TYPE sy-msgv1,
-        lv_fb_msgv2      TYPE sy-msgv2.
+        lv_fb_msgv2      TYPE sy-msgv2,
+        lv_log_closed    TYPE c LENGTH 1.
 
   CLEAR: e_result, es_error, et_belnr.
 
@@ -352,10 +365,50 @@ FUNCTION zfi_fm_billing_execute.
     lv_fb_msgv1 = sy-msgv1.
     lv_fb_msgv2 = sy-msgv2.
 
+*   BAL_DB_SEARCH/BAL_DB_LOAD leen de BD, no del buffer en memoria del
+*   log que abrimos con MSG_OPEN - mientras no se guarde (MSG_ACTION,
+*   acción de guardar), no hay nada que buscar. Guardamos y cerramos el
+*   handle YA (en vez de esperar al paso 6) para poder leer el log
+*   recién persistido a continuación. COMMIT WORK para asegurar que la
+*   búsqueda posterior (misma sesión) ve ya los datos guardados.
+    CALL FUNCTION 'MSG_PREPARE_CLOSE'
+      EXPORTING
+        x_msg_handle   = lv_msg_handle
+      IMPORTING
+        y_changed      = lv_log_changed
+      EXCEPTIONS
+        not_found      = 1
+        handle_invalid = 2
+        OTHERS         = 3.
+
+    IF lv_log_changed IS NOT INITIAL.
+      CALL FUNCTION 'MSG_ACTION'
+        EXPORTING
+          x_msg_handle         = lv_msg_handle
+          x_action             = '017S'
+        EXCEPTIONS
+          action_not_supported = 1
+          handle_invalid       = 2
+          not_found            = 3
+          OTHERS               = 4.
+      COMMIT WORK.
+    ENDIF.
+
+    CALL FUNCTION 'MSG_CLOSE'
+      EXPORTING
+        x_msg_handle   = lv_msg_handle
+      EXCEPTIONS
+        not_found      = 1
+        handle_invalid = 2
+        OTHERS         = 3.
+
+    lv_log_closed = gc_true.
+
 *   Buscar el mensaje específico real en el log de aplicación que
 *   abrimos en el paso 4 (objeto 'IU00', número externo = nuestro
-*   billingrunno). Se toma el primer mensaje de tipo error/aborto
-*   (el original, logueado antes del genérico de envoltura).
+*   billingrunno), ya guardado en BD. Se toma el primer mensaje de
+*   tipo error/aborto (el original, logueado antes del genérico de
+*   envoltura).
     CLEAR: lv_bal_msg_text, ls_log_filter.
     ls_obj_range-sign   = 'I'.
     ls_obj_range-option = 'EQ'.
@@ -443,36 +496,40 @@ FUNCTION zfi_fm_billing_execute.
 *----------------------------------------------------------------------*
 * 6. Cerrar el log de aplicación, pase lo que pase (OK o NOK). Sin la
 *    parte de "mostrar protocolo" de MSG_CLOSE (MSG_ACTION con
-*    CO_MSG_DSPL) - no nos interesa en una llamada RFC.
+*    CO_MSG_DSPL) - no nos interesa en una llamada RFC. En el caso NOK
+*    el guardado/cierre ya se hizo más arriba (antes de leer el log),
+*    así que aquí solo falta para los caminos OK / sin documentos.
 *----------------------------------------------------------------------*
-  CALL FUNCTION 'MSG_PREPARE_CLOSE'
-    EXPORTING
-      x_msg_handle   = lv_msg_handle
-    IMPORTING
-      y_changed      = lv_log_changed
-    EXCEPTIONS
-      not_found      = 1
-      handle_invalid = 2
-      OTHERS         = 3.
-
-  IF lv_log_changed IS NOT INITIAL.
-    CALL FUNCTION 'MSG_ACTION'
+  IF lv_log_closed IS INITIAL.
+    CALL FUNCTION 'MSG_PREPARE_CLOSE'
       EXPORTING
-        x_msg_handle         = lv_msg_handle
-        x_action             = '017S'
+        x_msg_handle   = lv_msg_handle
+      IMPORTING
+        y_changed      = lv_log_changed
       EXCEPTIONS
-        action_not_supported = 1
-        handle_invalid       = 2
-        not_found            = 3
-        OTHERS               = 4.
-  ENDIF.
+        not_found      = 1
+        handle_invalid = 2
+        OTHERS         = 3.
 
-  CALL FUNCTION 'MSG_CLOSE'
-    EXPORTING
-      x_msg_handle   = lv_msg_handle
-    EXCEPTIONS
-      not_found      = 1
-      handle_invalid = 2
-      OTHERS         = 3.
+    IF lv_log_changed IS NOT INITIAL.
+      CALL FUNCTION 'MSG_ACTION'
+        EXPORTING
+          x_msg_handle         = lv_msg_handle
+          x_action             = '017S'
+        EXCEPTIONS
+          action_not_supported = 1
+          handle_invalid       = 2
+          not_found            = 3
+          OTHERS               = 4.
+    ENDIF.
+
+    CALL FUNCTION 'MSG_CLOSE'
+      EXPORTING
+        x_msg_handle   = lv_msg_handle
+      EXCEPTIONS
+        not_found      = 1
+        handle_invalid = 2
+        OTHERS         = 3.
+  ENDIF.
 
 ENDFUNCTION.
