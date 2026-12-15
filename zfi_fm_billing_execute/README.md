@@ -10,12 +10,27 @@ Replica el comportamiento de la transacción estándar **EA00** para
 ejecutar, desde un sistema externo (vía MuleSoft), el cálculo de
 facturación de un contrato/cuenta.
 
-## Estado: PRIMERA VERSIÓN, sin probar
+## Estado: validado en QA (15/12/2026)
 
 Cadena real localizada leyendo el código fuente de `SAPLEA02`, sin
-depurar (igual que con `REAPRIN0`/EA60). **No probado todavía en
-SE37.** Ver el detalle completo en `docs/investigacion.md` y en los
-comentarios del propio `.abap`.
+depurar (igual que con `REAPRIN0`/EA60). Ver el detalle completo en
+`docs/investigacion.md` y en los comentarios del propio `.abap`.
+
+**Probado en QA, vía destino RFC real (no SE37 en modo diálogo):**
+- Camino OK: `I_VERTRAG = 3012505457`, `I_ABRDATS = 20261130` →
+  `E_RESULT = 'OK'`, `ET_BELNR` con el documento generado
+  (`510000012417`).
+- Camino NOK (error de negocio real, periodo > 31 días en tarifa
+  Plana/PSVA): `I_VERTRAG = 3004151019`, `I_ABRDATS = 20261124` →
+  `E_RESULT = 'NOK'`, `ES_ERROR-DESCRIPTION` con el mensaje específico
+  real ("ERROR - Periodo superior a 31 días no permitido en TP /
+  PSVA"), sin `SYSTEM_FAILURE` ni cuelgue. Ver la sección siguiente
+  para el detalle de esta limitación y su solución.
+- Otros candidatos de prueba dieron `NOK` por otras validaciones de
+  negocio reales de SAP (p.ej. secuencia/selección de órdenes de
+  cálculo, mensaje estándar `AH 371`) — confirmado que la transacción
+  estándar `EA00` falla exactamente igual con esos mismos datos, así
+  que no son bugs del RFC.
 
 **Alcance de esta primera versión** (decisión del usuario, sin DF ni
 contexto de Diego): EA00 tiene un árbol de despacho con 8 caminos

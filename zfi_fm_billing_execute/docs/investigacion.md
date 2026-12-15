@@ -316,17 +316,37 @@ la función (que ahora solo aplica a los caminos OK / sin documentos,
 controlado con una variable `LV_LOG_CLOSED` para no cerrar el mismo
 handle dos veces).
 
-**Pendiente de confirmar en QA** (vía destino RFC real, mismo
-contrato/fecha) que con este reordenamiento `ES_ERROR-DESCRIPTION` ya
-contiene el mensaje específico ("Periodo superior a 31 días...") en
-vez del genérico `AJ` 097 — no se ha vuelto a probar todavía tras el
-fix.
+**Confirmado en QA (14/12/2026)**, tras el fix de guardado/cierre
+reordenado: `ES_ERROR-DESCRIPTION` = `"ERROR - Periodo superior a 31
+días no permitido en TP / PSVA"` — el mensaje específico real, no el
+genérico `AJ 097`. Caso de los 31 días cerrado.
+
+## Camino OK confirmado en QA (15/12/2026)
+
+Búsqueda de un candidato sin el problema de los 31 días, vía `SE16N`
+sobre `ETRG` (`TRIGSTAT = 2`, `ABRVORG` reciente) + `EVER` (contrato
+activo para la `ANLAGE` del trigger). Varios candidatos intermedios
+fallaron por **otras validaciones de negocio reales** (no bugs
+nuestros, confirmado comparando contra la transacción estándar `EA00`
+con los mismos datos — falla igual):
+
+- `ANLAGE 6100870332` / `ANLAGE 6100870558` (operación de cálculo
+  `03`): mensaje `AH 371` - "Orden cálc.p.inst.&1, fe.cálc.planif.&2,
+  op.cálc.&3 no está en selección" (validación estándar de SAP sobre
+  secuencia/selección de órdenes de cálculo - confirmado también en
+  `EA00` directamente, mismo error). No se investigó más a fondo el
+  porqué de fondo (posible consulta MDUS pendiente u otra condición),
+  al no ser un problema de nuestro RFC.
+
+Candidato bueno encontrado con operación `01` y contrato activo sin
+fecha de baja: `VERTRAG = 3012505457`, `ANLAGE = 6100870556`,
+`I_ABRDATS = 20261130`. Resultado: `E_RESULT = 'OK'`, `ES_ERROR-CODE =
+'000'` (sin descripción), `ET_BELNR` con 1 entrada (`BELNR =
+510000012417`). **Camino OK confirmado de punta a punta**: genera el
+documento de facturación real y hace `COMMIT WORK`.
 
 ## Pendiente / no verificado
 
-- Confirmar en QA que la lectura del log BAL devuelve el mensaje
-  específico de negocio (ver sección anterior) — es lo único que
-  falta para dar por cerrado el caso de los 31 días.
 - Qué hacer si `YT_ETRG_ERROR` viene con contenido pero `SY-SUBRC = 0`
   (éxito parcial): tratado como NOK si no se generó ningún documento,
   OK si se generó al menos uno — hipótesis razonada, no confirmada con
@@ -337,6 +357,3 @@ fix.
 - Autorización RFC del usuario técnico sobre `BUKRS`/`SPARTE`/región
   del contrato (al no informar `X_AUTH_IEVER`) — no verificado con un
   caso real que fuerce una autorización insuficiente.
-- No se ha probado todavía el camino OK (contrato sin el problema de
-  los 31 días) contra el sistema real — toda la verificación hasta
-  ahora ha sido sobre el contrato que falla.
