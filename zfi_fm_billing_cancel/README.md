@@ -10,13 +10,25 @@ Replica el comportamiento de la transacción estándar **EA20** para
 anular, desde un sistema externo (vía MuleSoft), un documento de
 cálculo/facturación concreto.
 
-## Estado: PRIMERA VERSIÓN, sin probar
+## Estado: validado en QA (15/12/2026)
 
 Cadena real localizada leyendo el código fuente de `SAPLEA02`
 (`FORM CANCEL_BILLING`) y de `ISU_BILL_CANCELLATION`, sin depurar
-(igual que con `REAPRIN0`/EA60 y `SAPLEA02`/EA00). **No probado
-todavía en SE37.** Ver el detalle completo en `docs/investigacion.md`
-y en los comentarios del propio `.abap`.
+(igual que con `REAPRIN0`/EA60 y `SAPLEA02`/EA00). Ver el detalle
+completo en `docs/investigacion.md` y en los comentarios del propio
+`.abap`.
+
+**Probado en QA, vía SE37:**
+- Camino OK: `I_BELNR = 510000012417` → `E_RESULT = 'OK'`.
+- Camino NOK: el mismo documento ya anulado → `E_RESULT = 'NOK'`,
+  mensaje específico real recuperado del log BAL ("Documento de
+  cálculo 510000012417 ya anulado"), no el genérico de SAP.
+
+Se encontró y corrigió un bug: `ES_ERROR-CODE` salía siempre `'000'`
+en el camino NOK porque `ROLLBACK WORK` se ejecutaba antes de leer
+`sy-subrc` (y lo resetea a `0`) — corregido capturando el código en
+una variable local antes del `ROLLBACK WORK`. Ver `docs/investigacion.md`
+para el detalle.
 
 **Alcance de esta primera versión** (decisión del usuario, sin DF ni
 contexto de Diego): `EA20` tiene dos caminos según el radio-button de

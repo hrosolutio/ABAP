@@ -130,14 +130,30 @@ Mismo mecanismo ya validado en QA para el caso de EA00:
 4. Si OK: `COMMIT WORK` (la función no hace su propio commit, lo
    delega al llamador, igual que `CANCEL_BILLING`).
 
+## Probado en QA (15/12/2026)
+
+- Camino OK: `I_BELNR = 510000012417` (documento generado por
+  `ZFI_FM_BILLING_EXECUTE` en su propia prueba OK) → `E_RESULT = 'OK'`.
+- Camino NOK: el mismo `I_BELNR` otra vez (documento ya anulado) →
+  `E_RESULT = 'NOK'`, mensaje específico real recuperado correctamente
+  del log BAL: `"Documento de cálculo 510000012417 ya anulado"` (no el
+  genérico `AH 613`).
+
+**Bug encontrado y corregido**: `ES_ERROR-CODE` salía siempre `'000'`
+en el camino NOK. Causa: se hacía `ROLLBACK WORK` **antes** de leer
+`sy-subrc` para `ES_ERROR-CODE`, y `ROLLBACK WORK` resetea `SY-SUBRC`
+a `0` como efecto colateral. Corregido capturando `sy-subrc` (y los
+campos `SY-MSG*` de respaldo) en una variable local **antes** del
+`ROLLBACK WORK`. `ZFI_FM_BILLING_EXECUTE` no tiene este problema
+porque no hace `ROLLBACK WORK` en su camino de error.
+
 ## Pendiente / no verificado
 
-- No probado todavía en QA (ni camino OK ni NOK) — primera versión.
+- Anulación de tanda completa (`EBISID-WHOLERUNRAD`) fuera de
+  alcance, pendiente de que Diego confirme si hace falta.
 - Autorización RFC del usuario técnico sobre el documento/contrato —
   no verificado con un caso real que fuerce autorización
   insuficiente.
-- Anulación de tanda completa (`EBISID-WHOLERUNRAD`) fuera de
-  alcance, pendiente de que Diego confirme si hace falta.
 - No se ha verificado si existe alguna otra validación de negocio que
   pudiera también machacar `SY-MSG*` con un mensaje distinto (como
   pasó con el mensaje `AH 371` de "secuencia de órdenes de cálculo" en

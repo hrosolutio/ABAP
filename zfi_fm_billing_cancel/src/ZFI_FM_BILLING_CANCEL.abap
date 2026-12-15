@@ -92,7 +92,8 @@ FUNCTION zfi_fm_billing_cancel.
         lv_fb_msgno      TYPE sy-msgno,
         lv_fb_msgty      TYPE sy-msgty,
         lv_fb_msgv1      TYPE sy-msgv1,
-        lv_fb_msgv2      TYPE sy-msgv2.
+        lv_fb_msgv2      TYPE sy-msgv2,
+        lv_subrc         TYPE sy-subrc.
 
   CLEAR: e_result, es_error.
 
@@ -161,23 +162,27 @@ FUNCTION zfi_fm_billing_cancel.
       OTHERS        = 5.
 
   IF sy-subrc <> 0.
-    ROLLBACK WORK.
-    e_result      = 'NOK'.
-    es_error-code = |{ sy-subrc }|.
-
-*   Guardar YA los campos SY-MSG* como respaldo: ISU_BILL_CANCELLATION
-*   sobrescribe SY-MSGID/MSGNO con un mensaje genérico de envoltura
-*   (AH 613) antes de relanzar la excepción (ver cabecera) - el
-*   mensaje ORIGINAL específico ya no está en SY-MSG* a estas alturas,
-*   pero sí en el log de aplicación (BAL) que hemos abierto con
-*   MSG_OPEN. Las llamadas siguientes para leer ese log pueden a su
-*   vez pisar SY-MSG*, así que guardamos el respaldo antes de tocar
-*   nada más.
+*   Capturar YA sy-subrc y los campos SY-MSG* en variables locales,
+*   ANTES del ROLLBACK WORK: ROLLBACK WORK resetea SY-SUBRC a 0 como
+*   efecto colateral (comprobado en QA - con ROLLBACK WORK antes de
+*   leer sy-subrc, ES_ERROR-CODE salía siempre '000'). Además,
+*   ISU_BILL_CANCELLATION sobrescribe SY-MSGID/MSGNO con un mensaje
+*   genérico de envoltura (AH 613) antes de relanzar la excepción (ver
+*   cabecera) - el mensaje ORIGINAL específico ya no está en SY-MSG* a
+*   estas alturas, pero sí en el log de aplicación (BAL) que hemos
+*   abierto con MSG_OPEN. Las llamadas siguientes para leer ese log
+*   pueden a su vez pisar SY-MSG*, así que guardamos todo el respaldo
+*   antes de tocar nada más.
+    lv_subrc    = sy-subrc.
     lv_fb_msgid = sy-msgid.
     lv_fb_msgno = sy-msgno.
     lv_fb_msgty = sy-msgty.
     lv_fb_msgv1 = sy-msgv1.
     lv_fb_msgv2 = sy-msgv2.
+
+    ROLLBACK WORK.
+    e_result      = 'NOK'.
+    es_error-code = |{ lv_subrc }|.
 
 *   BAL_DB_SEARCH/BAL_DB_LOAD leen de BD, no del buffer en memoria del
 *   log que abrimos con MSG_OPEN - mientras no se guarde (MSG_ACTION,
@@ -287,7 +292,7 @@ FUNCTION zfi_fm_billing_cancel.
       lv_desc = |Error SAP { lv_fb_msgid } { lv_fb_msgno } (tipo { lv_fb_msgty }): { lv_fb_msgv1 } { lv_fb_msgv2 }|.
       es_error-description = lv_desc.
     ELSE.
-      es_error-description = |Error técnico en ISU_BILL_CANCELLATION (sy-subrc { sy-subrc })|.
+      es_error-description = |Error técnico en ISU_BILL_CANCELLATION (sy-subrc { lv_subrc })|.
     ENDIF.
   ELSE.
 *   Resultado OK. Decisión del usuario: en el caso OK no se rellena
