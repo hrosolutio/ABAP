@@ -101,6 +101,30 @@ abajo, con varios callejones sin salida depurando `EFG_PRINT` a fondo)
 está documentado en el README del desarrollo, sección "Historia de la
 depuración en QA".
 
+## Cambio E_PDF a Base64 (17/12/2026)
+
+MuleSoft confirmó por correo que necesitan recibir `E_PDF` como
+`STRING` codificado en Base64, no como binario, para poder tratarlo
+en su integración sin riesgo de corrupción. Aclarado con ellos: por
+RFC directo el `XSTRING` ya viaja como binario puro (no hay riesgo de
+corrupción en el transporte en sí), pero su conector/flujo posterior
+necesita el dato representado como texto igualmente.
+
+Cambios: `E_PDF` pasa de `XSTRING` a `STRING`; se codifica con
+`CL_HTTP_UTILITY=>ENCODE_X_BASE64` justo antes de devolver el
+resultado OK. Además, MuleSoft pidió que si el PDF supera cierto
+tamaño se devuelva un error controlado en vez de una respuesta
+truncada — el límite relevante es el **nuestro** (somos el servidor
+RFC; límites técnicos de este sistema SAP: memoria del work process,
+tamaño máximo de mensaje RFC/gateway), no uno que deba facilitar
+MuleSoft. Se añade `GC_MAX_PDF_SIZE` (constante del TOP include,
+valor puesto de momento prudente por defecto, pendiente de ajustar
+según los límites técnicos reales de este sistema) y una validación
+antes de codificar: si se supera, `NOK` con código `103`.
+
+**Pendiente**: no probado todavía en QA (ni la codificación Base64 ni
+la validación de tamaño).
+
 ## Estimación de esfuerzo (para referencia interna)
 
 Calibrado sobre el desarrollo de `ZFI_FM_PAYMENT_LOT_CLARIFY2` (~5 días

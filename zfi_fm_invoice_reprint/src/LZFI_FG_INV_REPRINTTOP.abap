@@ -49,3 +49,19 @@ CONSTANTS:
 * de QA, no portable), GET PARAMETER ID 'PRI' (probado en QA, no
 * funciona), tabla de customizing Z propia (descartada por decisión
 * del usuario).
+
+* CAMBIO DE DISEÑO (17/12/2026): a petición de MuleSoft (correo), E_PDF
+* pasa de XSTRING a STRING, codificado en Base64 - su integración
+* necesita recibirlo así para poder tratarlo como texto/JSON sin
+* riesgo de corrupción (aclarado con ellos: por RFC directo el binario
+* viaja intacto sin necesidad de Base64, pero su conector lo requiere
+* igualmente para su propio procesamiento posterior). También piden
+* que, si el PDF supera un tamaño máximo, se devuelva un error
+* controlado en vez de una respuesta truncada - de ahí GC_MAX_PDF_SIZE.
+* El RFC lo exponemos NOSOTROS (somos el servidor RFC, MuleSoft el
+* cliente que llama) - el límite técnico real a respetar es el
+* NUESTRO (memoria del work process, tamaño máximo de mensaje
+* RFC/gateway de este sistema SAP), no algo que tenga que facilitarnos
+* MuleSoft. PENDIENTE: valor puesto de momento prudente por defecto;
+* ajustar aquí según los límites técnicos reales de este sistema.
+  gc_max_pdf_size TYPE i VALUE 8000000.                 "~8 MB (PDF sin codificar, antes de Base64)

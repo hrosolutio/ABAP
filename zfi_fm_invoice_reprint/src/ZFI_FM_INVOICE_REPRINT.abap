@@ -6,10 +6,17 @@ FUNCTION zfi_fm_invoice_reprint.
 *"  EXPORTING
 *"     VALUE(E_RESULT) TYPE  CHAR3
 *"     VALUE(ES_ERROR) TYPE  ZFI_DE_XX_WS_ERROR
-*"     VALUE(E_PDF) TYPE  XSTRING
+*"     VALUE(E_PDF) TYPE  STRING
 *"----------------------------------------------------------------------
 * NOTA: E_PDF es un parámetro NUEVO (24/11/2026) - hay que añadirlo a
 * mano en la pestaña Export de SE37, este comentario no lo crea solo.
+*
+* CAMBIO DE DISEÑO (17/12/2026): E_PDF pasa de XSTRING a STRING,
+* codificado en Base64 (a petición de MuleSoft, ver LZFI_FG_INV_
+* REPRINTTOP para el detalle completo y GC_MAX_PDF_SIZE). Se añade
+* también una validación de tamaño máximo: si el PDF generado supera
+* GC_MAX_PDF_SIZE, se devuelve NOK con un mensaje claro en vez de
+* arriesgarse a una respuesta truncada.
 * Reimpresión / envío de duplicado de factura en SAP (equivalente a
 * EA60, con la opción de reimprimir).
 *
@@ -137,7 +144,9 @@ FUNCTION zfi_fm_invoice_reprint.
         ls_header    TYPE rfgen-header,
         lt_efg_ranges_empty TYPE STANDARD TABLE OF efg_ranges,
         lt_spoolid   TYPE tsfspoolid,
-        lv_spoolid   TYPE tsp01-rqident.
+        lv_spoolid   TYPE tsp01-rqident,
+        lv_pdf_bin   TYPE xstring,
+        lv_pdf_size  TYPE i.
 
   CLEAR: e_result, es_error.
 
@@ -470,7 +479,7 @@ FUNCTION zfi_fm_invoice_reprint.
       no_dialog                = gc_true
       pdf_destination           = 'X'
     IMPORTING
-      bin_file                  = e_pdf
+      bin_file                  = lv_pdf_bin
     EXCEPTIONS
       err_no_otf_spooljob       = 1
       err_no_spooljob           = 2
@@ -496,10 +505,24 @@ FUNCTION zfi_fm_invoice_reprint.
     RETURN.
   ENDIF.
 
-  IF e_pdf IS INITIAL.
+  IF lv_pdf_bin IS INITIAL.
     e_result             = 'NOK'.
     es_error-code        = '102'.
     es_error-description = 'No se pudo obtener el contenido del PDF del spool'.
+    RETURN.
+  ENDIF.
+
+*----------------------------------------------------------------------*
+* 5b. Validación de tamaño máximo (a petición de MuleSoft - ver nota de
+*     cabecera y GC_MAX_PDF_SIZE en LZFI_FG_INV_REPRINTTOP): si el PDF
+*     supera el límite, se devuelve NOK controlado en vez de arriesgar
+*     una respuesta truncada.
+*----------------------------------------------------------------------*
+  lv_pdf_size = xstrlen( lv_pdf_bin ).
+  IF lv_pdf_size > gc_max_pdf_size.
+    e_result             = 'NOK'.
+    es_error-code        = '103'.
+    es_error-description = |PDF demasiado grande ({ lv_pdf_size } bytes, máximo { gc_max_pdf_size })|.
     RETURN.
   ENDIF.
 
@@ -508,7 +531,12 @@ FUNCTION zfi_fm_invoice_reprint.
 *    ES_ERROR (queda vacío, ya limpiado al principio de la función).
 *    Sin COMMIT WORK: con el cambio de diseño (generar PDF, no
 *    despachar) esta llamada no contabiliza/actualiza nada en BD.
+*
+*    E_PDF se entrega codificado en Base64 (STRING), no XSTRING, a
+*    petición de MuleSoft (ver cabecera) - CL_HTTP_UTILITY=>ENCODE_X_
+*    BASE64 es la utilidad estándar para esta conversión.
 *----------------------------------------------------------------------*
+  e_pdf = cl_http_utility=>encode_x_base64( unencoded = lv_pdf_bin ).
   e_result = 'OK'.
 
 ENDFUNCTION.

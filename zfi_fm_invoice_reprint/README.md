@@ -52,7 +52,7 @@ docs/
 | `I_OPBEL` | Import | `OPBEL_KK` | Sí | Documento de factura a reimprimir/duplicar |
 | `E_RESULT` | Export | `CHAR3` | — | `OK` / `NOK` |
 | `ES_ERROR` | Export | `ZFI_DE_XX_WS_ERROR` (`CODE`, `DESCRIPTION`) | — | Mensaje de SAP y código, informado **solo en el caso NOK** (igual que en los otros dos desarrollos; decisión explícita del usuario de no rellenarlo en el OK) |
-| `E_PDF` | Export | `XSTRING` | — | El documento (factura) en PDF, como binario. **Parámetro nuevo (24/11/2026)** — hay que añadirlo a mano en la pestaña Export de SE37, no existía en versiones anteriores |
+| `E_PDF` | Export | `STRING` | — | El documento (factura) en PDF, **codificado en Base64** (cambio 17/12/2026, a petición de MuleSoft — antes era `XSTRING` binario). **Parámetro nuevo (24/11/2026)** — hay que añadirlo/ajustar a mano en la pestaña Export de SE37, no existía en versiones anteriores |
 
 ## Lógica implementada
 
@@ -86,8 +86,12 @@ docs/
    (no `CONVERT_ABAPSPOOLJOB_2_PDF`, pensada para spools de otro tipo —
    ver más abajo), pidiendo `PDF_DESTINATION = 'X'` para que rellene
    `BIN_FILE` (XSTRING) directamente.
-9. Devuelve `E_RESULT = 'OK'` y el PDF en `E_PDF`, sin rellenar
-   `ES_ERROR`.
+9. Valida que el PDF no supere `GC_MAX_PDF_SIZE` (constante del TOP
+   include) — si lo supera, `NOK` controlado en vez de arriesgar una
+   respuesta truncada (a petición de MuleSoft).
+10. Codifica el PDF en Base64 (`CL_HTTP_UTILITY=>ENCODE_X_BASE64`) y
+    devuelve `E_RESULT = 'OK'` con el resultado en `E_PDF` (`STRING`),
+    sin rellenar `ES_ERROR`.
 
 ## Instalación en SAP (SE80 / SE37)
 
@@ -101,7 +105,9 @@ docs/
    - Pestaña *Import*: `I_OPBEL` (obligatorio), tipo `OPBEL_KK`.
    - Pestaña *Export*: `E_RESULT`, `ES_ERROR` (tipo DDIC
      `ZFI_DE_XX_WS_ERROR`, reutilizado de los otros desarrollos), y
-     **`E_PDF`** tipo `XSTRING`.
+     **`E_PDF`** tipo `STRING` (cambio 17/12/2026 — antes `XSTRING`;
+     si el parámetro ya existía como `XSTRING` de una versión
+     anterior, hay que cambiarle el tipo en SE37).
    - Pestaña *Código fuente*: pegar `src/ZFI_FM_INVOICE_REPRINT.abap`.
 4. Activar y probar contra un documento de factura real ya emitido.
 
