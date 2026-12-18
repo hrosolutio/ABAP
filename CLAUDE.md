@@ -7,10 +7,12 @@ Ola 2 se expone la transacción tal cual, con la entrada de la pantalla
 y devolviendo mensaje de SAP + código de retorno en caso de error.
 
 Este fichero recoge lo aprendido **entre desarrollos** (bugs
-encontrados, metodología, convenciones). El detalle específico de
-cada servicio está en su propia carpeta (`<desarrollo>/README.md` y
-`<desarrollo>/docs/investigacion.md`) — léelos antes de tocar ese
-desarrollo.
+encontrados, metodología, convenciones). Cada carpeta de desarrollo
+tiene su propio `CLAUDE.md` (se carga automáticamente al trabajar en
+esa carpeta) con el resumen operativo de ESE servicio — interfaz,
+cadena real, gotchas específicos, estado y pendientes. El narrativo
+completo (más largo, con la traza de la investigación) sigue en
+`<desarrollo>/README.md` y `<desarrollo>/docs/investigacion.md`.
 
 ## Convenciones establecidas (todas las ramas de esta ola)
 
