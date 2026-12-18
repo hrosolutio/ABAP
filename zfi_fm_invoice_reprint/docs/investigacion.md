@@ -12,6 +12,29 @@ Este documento sustituye al "Resumen del Diseño Funcional" de los otros
 dos desarrollos, dejando trazabilidad de por qué el código hace lo que
 hace, ya que aquí no hay ningún documento de negocio del que partir.
 
+## Cómo encontrar un OPBEL válido para pruebas
+
+**No** buscar en `ERCH` (documentos de cálculo) ni en `DFKKOP`
+(partidas FI-CA en general) — ninguna de las dos es la tabla de
+documentos de impresión/factura, y dan `OPBEL` que `ZFI_FM_INVOICE_
+REPRINT` no reconoce ("No existe el documento de impresión").
+
+Forma correcta, rápida y sin depender de encontrar una tabla por
+SE16N: llamar directamente a la función que usa nuestro propio RFC
+por dentro.
+
+1. **SE37** → función **`ISU_S_EITERDK_SELECT_ALL`** → pestaña de
+   prueba.
+2. Rellenar **solo** `X_INVOICED = 'X'`, dejando todo lo demás vacío
+   (incluida la tabla `XT_OPBEL`, sin filas — sin filtro por
+   documento).
+3. Ejecutar (F8).
+4. Coger cualquier `OPBEL` de la tabla de resultado `YT_EITERDK`.
+
+Ese `OPBEL` es garantizado válido para `I_OPBEL` (misma función, mismo
+filtro que usa el RFC por dentro). Confirmado funcionando así el
+18/12/2026.
+
 ## Transacción de origen
 
 **EA60** — "Enviar duplicado de factura" (según nomenclatura de Eva en
