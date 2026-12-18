@@ -13,7 +13,7 @@ Replica el comportamiento de la transacción estándar **EA60** (con la
 opción de reimprimir) para generar, desde un sistema externo (vía
 MuleSoft), un duplicado de una factura ya emitida.
 
-## Estado: VALIDADO en QA (27/11/2026)
+## Estado: VALIDADO en QA (27/11/2026, Base64 confirmado 18/12/2026)
 
 A diferencia de `ZFI_FM_PAYLOT_REVERSE` y `ZFI_FM_PAYMENT_LOT_CLARIFY2`,
 la cadena de selección del documento se localizó **leyendo el código
@@ -34,6 +34,12 @@ resultado es **visualmente idéntico** — mismo texto, mismo maquetado
 nuestro: así es como este formulario/documento renderiza en este
 entorno por la vía de impresión real, y nuestro RFC replica fielmente
 ese mismo resultado byte a byte.
+
+**Cambio E_PDF a Base64 (17/12/2026), confirmado en QA (18/12/2026)**:
+a petición de MuleSoft, `E_PDF` pasa de `XSTRING` a `STRING`
+codificado en Base64 (ver `docs/investigacion.md` para el detalle). Se
+probó de nuevo contra un documento real (`CL_HTTP_UTILITY=>DECODE_X_
+BASE64` + descarga): el PDF decodificado abre correctamente.
 
 ## Contenido del repositorio
 

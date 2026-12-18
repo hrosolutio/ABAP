@@ -122,8 +122,14 @@ valor puesto de momento prudente por defecto, pendiente de ajustar
 según los límites técnicos reales de este sistema) y una validación
 antes de codificar: si se supera, `NOK` con código `103`.
 
-**Pendiente**: no probado todavía en QA (ni la codificación Base64 ni
-la validación de tamaño).
+**Probado en QA (18/12/2026)**: `E_RESULT = 'OK'`, `E_PDF` decodificado
+(Base64 → XSTRING con `CL_HTTP_UTILITY=>DECODE_X_BASE64`, report de
+prueba) y abierto correctamente como PDF válido. Documento usado para
+la prueba encontrado con el método correcto (llamar directamente a
+`ISU_S_EITERDK_SELECT_ALL` en SE37 con solo `X_INVOICED = 'X'`, sin
+más filtros, y coger un `OPBEL` real de `YT_EITERDK`) — no probado
+todavía el camino NOK de la validación de tamaño máximo
+(`GC_MAX_PDF_SIZE`), al no tener a mano un PDF que lo supere.
 
 ## Estimación de esfuerzo (para referencia interna)
 
