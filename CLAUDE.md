@@ -7,12 +7,15 @@ Ola 2 se expone la transacción tal cual, con la entrada de la pantalla
 y devolviendo mensaje de SAP + código de retorno en caso de error.
 
 Este fichero recoge lo aprendido **entre desarrollos** (bugs
-encontrados, metodología, convenciones). Cada carpeta de desarrollo
-tiene su propio `CLAUDE.md` (se carga automáticamente al trabajar en
-esa carpeta) con el resumen operativo de ESE servicio — interfaz,
-cadena real, gotchas específicos, estado y pendientes. El narrativo
-completo (más largo, con la traza de la investigación) sigue en
-`<desarrollo>/README.md` y `<desarrollo>/docs/investigacion.md`.
+encontrados, metodología, convenciones) y, más abajo, el **detalle
+completo de cada uno de los 4 desarrollos** (interfaz, cadena real,
+gotchas específicos, estado y pendientes), para que una sesión que
+arranque en la raíz del repo tenga todo sin tener que entrar en cada
+carpeta. Cada carpeta de desarrollo tiene además su propio `CLAUDE.md`
+con ese mismo resumen (se carga automáticamente al trabajar dentro de
+esa carpeta en concreto). El narrativo completo, más largo, con la
+traza de la investigación, sigue en `<desarrollo>/README.md` y
+`<desarrollo>/docs/investigacion.md`.
 
 ## Convenciones establecidas (todas las ramas de esta ola)
 
@@ -114,3 +117,379 @@ completo (más largo, con la traza de la investigación) sigue en
 
 Pendientes: `SAP_ATC_0032` (EA13, Anular factura), `SAP_ATC_006`
 (bloqueado por Diego), `SAP_ATC_008` (exponer R1 existente).
+
+---
+
+# Detalle completo por desarrollo
+
+Cada sección siguiente es una copia íntegra del `CLAUDE.md` de esa
+carpeta (`<carpeta>/CLAUDE.md`) — mantener ambas copias sincronizadas
+si se actualiza una.
+
+## zfi_fm_invoice_reprint — contexto (EA60, SAP_ATC_007)
+
+RFC `ZFI_FM_INVOICE_REPRINT`, grupo `ZFI_FG_INV_REPRINT`. Duplicado de
+factura ya emitida. **Estado: validado en QA** (27/11/2026, cambio
+Base64 confirmado 18/12/2026). Detalle narrativo completo en
+`zfi_fm_invoice_reprint/README.md` y
+`zfi_fm_invoice_reprint/docs/investigacion.md`.
+
+### Interfaz
+
+| Parámetro | Dir. | Tipo | Oblig. |
+|---|---|---|---|
+| `I_OPBEL` | Import | `OPBEL_KK` | Sí |
+| `E_RESULT` | Export | `CHAR3` | — |
+| `ES_ERROR` | Export | `ZFI_DE_XX_WS_ERROR` | — (solo NOK) |
+| `E_PDF` | Export | `STRING` (Base64, cambio 17/12/2026 — antes `XSTRING`) | — |
+
+### Cadena real (programa `REAPRIN0`, report normal, no módulo de diálogo)
+
+1. `ISU_S_EITERDK_SELECT_ALL` (`X_INVOICED='X'`) — selecciona el
+   documento por `OPBEL`.
+2. `ISU_GET_ACC_ADRESS_DATA` — datos de dirección/envío de la cuenta.
+3. `EFG_GET_PRINT_PARAMETERS` (`X_NO_DIALOG`/`X_SUPPRESS_BCI_DIALOG`/
+   `X_NO_ARCHIVE` = `'X'`) — dispositivo dummy `'LOCL'` (constante
+   `gc_tddest_dummy`), `TDNEWID='X'`.
+4. `FORMKEY` = `EITERDK-FORMKEY`; `FORMCLASS` vía `EFG_DB_EFRM_SELECT`
+   con ese `FORMKEY` (si no, mensaje `EZ 823`).
+5. `EFG_PRINT_EXPANDED` (no `ISU_PRINT_EXPANDED`, que no devuelve el
+   spool) — una vez por destinatario. Imprime de verdad a spool (no
+   se pide `TDGETOTF`, ver "callejón sin salida" abajo).
+6. `EFG_PRINT_CLOSE` — cierra/finaliza el spool (`EFRM-OCL_CONTROL='X'`
+   difiere el cierre), recoge `Y_TAB_SPOOLID`.
+7. `CONVERT_OTFSPOOLJOB_2_PDF` (no `CONVERT_ABAPSPOOLJOB_2_PDF`, que es
+   para listas ABAP clásicas) con `PDF_DESTINATION='X'` → `BIN_FILE`
+   (XSTRING).
+8. Valida tamaño (`GC_MAX_PDF_SIZE`, TOP include) → si excede, `NOK`
+   código `103`.
+9. Codifica Base64 (`CL_HTTP_UTILITY=>ENCODE_X_BASE64`) → `E_PDF`.
+
+### Callejón sin salida (no repetir)
+
+Pedir el OTF directamente en memoria (`X_PRINTPARAMS-TDGETOTF='X'`)
+**no funciona** para este formulario: `EFRM-OCL_CONTROL='X'` + que
+`EFG_GET_PRINT_PARAMETERS`/`EFG_PRINT_EXPANDED` fuerzan siempre
+dispositivo `PRINTER` → fuerza `NO_CLOSE_FORM='X'` → el `CLOSE_FORM`
+que volcaría el OTF nunca se ejecuta. `EFG_PRINT_CLOSE` tampoco sirve
+de respaldo: su resultado real son variables locales sin parámetro de
+export. Solución real: dejar que imprima a spool de verdad y leer ESE
+spool ya cerrado (pasos 5-7 arriba).
+
+### Gotcha de tipos (no asumir por un `MOVE` que compartan tipo)
+
+`X_HEADER` de `EFG_PRINT_EXPANDED` es `RFGEN-HEADER`, NO
+`ISUACCADDRDATA` — en `REAPRIN0` se ve `l_header = xt_addressdata`,
+un `MOVE` clásico válido en runtime por compatibilidad de memoria
+entre dos tipos distintos, que no implica que compartan tipo. Asumir
+lo contrario dio `CALL_FUNCTION_CONFLICT_TYPE`.
+
+### Cómo encontrar un `OPBEL` de prueba válido
+
+NO usar `ERCH` (documentos de cálculo) ni `DFKKOP` (partidas FI-CA
+genéricas) — dan números que no sirven. Forma correcta: `SE37` →
+`ISU_S_EITERDK_SELECT_ALL` → solo `X_INVOICED='X'`, resto vacío →
+coger un `OPBEL` de `YT_EITERDK`.
+
+### Pendiente / no verificado
+
+- Contenido real de `XT_RANGES` de `EFG_PRINT_EXPANDED` (se aproxima
+  con un rango de `OPBEL`, FORM `SET_PRINT_PARAMETERS` de `REAPRIN0`
+  no vista completa).
+- No replicados: `dpp_check`, `reversal_check`, `enqueue_ca`/
+  `enqueue_bupa`, `print_updates` (código fuente no visto).
+- `GC_MAX_PDF_SIZE`: valor puesto prudente por defecto, ajustar según
+  límites técnicos reales del sistema (no depende de MuleSoft, somos
+  el servidor RFC).
+- `XT_ERGRD` vacío (obligatorio en pantalla EA60, aquí se asume
+  innecesario al filtrar directo por `OPBEL`) — no confirmado.
+
+## zfi_fm_billing_execute — contexto (EA00, SAP_ATC_0051)
+
+RFC `ZFI_FM_BILLING_EXECUTE`, grupo `ZFI_FG_BILL_EXEC`. Ejecutar
+cálculo de facturación. **Estado: validado en QA** (15/12/2026).
+Detalle narrativo completo en `zfi_fm_billing_execute/README.md` y
+`zfi_fm_billing_execute/docs/investigacion.md`.
+
+### Alcance (decisión del usuario)
+
+`EA00` (programa `SAPLEA02`, `MODULE PAI_100` → `PROCESS_BILL_
+SELECTION`) tiene 8 caminos (modo real/simulación/bigcheck × ámbito
+contrato/instalación/cuenta/porción). Esta versión cubre **solo**:
+cálculo **real** de **un contrato concreto** (`EBISID-VERTRAGRAD` +
+`EBISID-BITRIGRAD`, FORM `CONTRACTBILLCONTRACTSIM`).
+
+### Interfaz
+
+| Parámetro | Dir. | Tipo | Oblig. |
+|---|---|---|---|
+| `I_VERTRAG` | Import | `EVER-VERTRAG` | Sí |
+| `I_ABRDATS` | Import | `ETRG-ABRDATS` | Sí |
+| `E_RESULT` | Export | `CHAR3` | — |
+| `ES_ERROR` | Export | `ZFI_DE_XX_WS_ERROR` | — (solo NOK) |
+| `ET_BELNR` | Export | `T_BC_BELNR_SIM` (línea `ISU_BILLDOC_NUMBER`) | — |
+
+### Cadena real
+
+1. `ISU_DB_EVER_SINGLE` (`X_ACTUAL='X'`) — lee contrato. Descarta si
+   sin `ANLAGE` o si `BILLFINIT` no vacío.
+2. `ISU_NUMBER_GET` (objeto `'ISU_BIRUN'`) — número de tanda, siempre
+   generado, no es dato de entrada.
+3. **`MSG_OPEN`** (objeto `'IU00'`, `X_NO_DIALOG='X'`) — ver "Fix
+   SYSTEM_FAILURE" abajo, imprescindible.
+4. `ISU_ALL_TRIGG_OF_INSTALL_BILL` (`X_SIMULATION=space`, filtro
+   `VERTRAG`+`ABRDATS`, `X_WRITE_NO_KPI_END='X'`) — motor real.
+   `YT_BILLDOC_NUMBER` → `ET_BELNR` directo.
+5. Si falla o `ET_BELNR` vacío → `NOK` (ver recuperación de mensaje
+   abajo). Si OK → `COMMIT WORK`.
+6. Cierre del log (`MSG_PREPARE_CLOSE`+`MSG_ACTION`+`MSG_CLOSE`), pase
+   lo que pase (si no se cerró ya en el camino de error).
+
+### Fix SYSTEM_FAILURE (crítico, no quitar)
+
+Para contratos con periodo pendiente > 31 días en ciertas tarifas
+(Tarifa Plana/PSVA, variante Z `ISU_ZV_00017`), el motor estándar
+(`ISU_SCHEMA_EXECUTE` vía macro `MAC_MSG_PUTX`) lanza un aborto que,
+**sin un log BAL abierto**, escapa como `SYSTEM_FAILURE` del protocolo
+RFC en vez de un `NOK` (confirmado con `DESTINATION 'NONE'` +
+`EXCEPTIONS SYSTEM_FAILURE`). MuleSoft no acepta esto como alternativa
+a `ES_ERROR` — es un fallo real que había que arreglar, no una
+limitación a documentar.
+
+**Solución**: abrir un log de aplicación (`MSG_OPEN`, objeto `'IU00'`)
+ANTES de llamar a `ISU_ALL_TRIGG_OF_INSTALL_BILL` (con `X_NO_DIALOG=
+'X'`, que el programa real no necesita por ser interactivo pero
+nosotros sí). Con el log abierto, el motor trata el error como
+excepción normal (`GENERAL_FAULT`), igual que hace `EA00` real.
+
+**Vías descartadas que NO funcionaron** (no las repitas):
+`X_WRITE_NO_KPI_END='X'` + `DEQUEUE_ALL` (sin efecto); envolver en
+`SUBMIT ... AND RETURN` a una clase+report (seguía necesitando
+intervención manual y perdía el mensaje real).
+
+### Mensaje específico vs. genérico (patrón reutilizado en otros devs)
+
+Con el fix de arriba el error ya no rompe la RFC, pero
+`ISU_SCHEMA_EXECUTE` sobrescribe `SY-MSGID`/`MSGNO` con un mensaje
+genérico (`AJ 097`) antes de relanzar, perdiendo el mensaje de negocio
+real (`ZFA_MC_001` 055, "Periodo superior a 31 días..."). Recuperado
+leyendo el log BAL que abrimos nosotros:
+
+1. Capturar `SY-MSG*` en variables locales (respaldo) ANTES de tocar
+   nada más.
+2. **Guardar y cerrar el log YA** (`MSG_PREPARE_CLOSE` + `MSG_ACTION`
+   acción `'017S'` + `COMMIT WORK` + `MSG_CLOSE`) — **crítico**:
+   `BAL_DB_SEARCH`/`BAL_DB_LOAD` leen de BASE DE DATOS, no del buffer
+   en memoria; sin este guardado previo, la búsqueda siempre devuelve
+   vacío y cae al respaldo genérico (bug real encontrado en QA).
+3. `BAL_DB_SEARCH` (filtro objeto `'IU00'` + `EXTNUMBER`=billingrunno)
+   → `BAL_DB_LOAD` → `BAL_LOG_MSG_READ` por mensaje (orden
+   `MSGNUMBER` ascendente), primer mensaje tipo `A`/`E` con texto no
+   vacío = el original.
+4. Si no hay nada útil, usar el respaldo genérico (enriquecido con
+   `SY-MSGV1`/`MSGV2`).
+
+Este código (ya escrito y probado) es reutilizable tal cual para
+cualquier otro desarrollo con el mismo problema (ver
+`zfi_fm_billing_cancel`, que lo reutiliza con objeto `'IU02'`).
+
+### Cómo encontrar datos de prueba
+
+`SE16N` sobre `ETRG` (`TRIGSTAT=2`) → coger `ANLAGE`+`ABRDATS` → `SE16N`
+sobre `EVER` filtrando esa `ANLAGE` → `VERTRAG` activo en esa fecha
+(`EINZDAT<=ABRDATS` y `AUSZDAT` vacío o `>=ABRDATS`). Una `ABRDATS`
+reciente NO garantiza periodo pendiente corto (depende de cuándo se
+facturó por última vez esa instalación, no de la fecha de hoy) — para
+el camino OK, mejor buscar una instalación con **factura reciente ya
+emitida** y coger su siguiente disparo pendiente.
+
+### Pendiente / no verificado
+
+- Qué hacer si `YT_ETRG_ERROR` tiene contenido pero sin excepción
+  (éxito parcial): tratado como NOK si no se generó documento, OK si
+  al menos uno — no confirmado con caso real.
+- `CALL CUSTOMER-FUNCTION '002'`/`'006'`: no se sabe si implementados.
+- Autorización RFC (`X_AUTH_IEVER` no informado, se confía en el
+  mecanismo estándar RFC) — no verificado.
+- Los otros 7 caminos de EA00 (simulación, bigcheck, instalación/
+  cuenta/porción) fuera de alcance — a definir con Diego.
+
+## zfi_fm_billing_cancel — contexto (EA20, SAP_ATC_0031)
+
+RFC `ZFI_FM_BILLING_CANCEL`, grupo `ZFI_FG_BILL_CANC`. Anular un
+documento de cálculo/facturación concreto. **Estado: validado en QA**
+(15/12/2026). Detalle narrativo completo en
+`zfi_fm_billing_cancel/README.md` y
+`zfi_fm_billing_cancel/docs/investigacion.md`.
+
+### Alcance (decisión del usuario)
+
+`EA20` comparte programa con `EA00` (`SAPLEA02`), modo "reversión"
+(`PERFORM CANCEL_BILLING`). Tiene dos caminos: anular **un documento
+concreto** (`EBISID-SINGLEBELNRRAD`) o **toda una tanda** (`EBISID-
+WHOLERUNRAD`). Esta versión cubre **solo** el documento concreto.
+
+### Interfaz
+
+| Parámetro | Dir. | Tipo | Oblig. |
+|---|---|---|---|
+| `I_BELNR` | Import | `ERCH-BELNR` | Sí |
+| `E_RESULT` | Export | `CHAR3` | — |
+| `ES_ERROR` | Export | `ZFI_DE_XX_WS_ERROR` | — (solo NOK) |
+
+(Sin tabla de salida — una anulación no genera documentos nuevos.)
+
+### Cadena real
+
+1. `GUID_CREATE` → número externo para el log.
+2. `MSG_OPEN` (objeto `'IU02'`, distinto del `'IU00'` de EA00,
+   `X_NO_DIALOG='X'`).
+3. `ISU_BILL_CANCELLATION` con solo `X_BELNR` — resto de parámetros
+   opcionales sin informar, igual que `FORM CANCEL_BILLING` real.
+   `X_KPILOGHANDLE` tampoco se informa: si se deja en blanco, la
+   propia función arranca/cierra su propio proceso KPI internamente
+   (`START_KPI_PROCESS`/`END_KPI_PROCESS`) — no hace falta gestionar
+   nosotros ningún handle de KPI aquí (a diferencia de
+   `ISU_ALL_TRIGG_OF_INSTALL_BILL` en `zfi_fm_billing_execute`).
+4. Si OK: `COMMIT WORK` (la función no comete internamente, lo delega
+   al llamador — igual que `CANCEL_BILLING` real).
+5. Si NOK: recuperación de mensaje específico (ver abajo) + `ROLLBACK
+   WORK`.
+6. Cierre del log al final, pase lo que pase.
+
+### Mismo patrón de mensaje específico que EA00 (reutilizado)
+
+`ISU_BILL_CANCELLATION` escribe un mensaje genérico de envoltura
+(`AH 613`, "Storno con error, Beleg &1") antes de relanzar la
+excepción (vía `RAISE` explícito — no `MESSAGE TYPE A`, así que no
+hay riesgo de `SYSTEM_FAILURE` aquí). Mismo mecanismo que en
+`zfi_fm_billing_execute` (ver su sección arriba): abrir log (`MSG_
+OPEN`), y si falla, **guardar+cerrar el log ANTES de leerlo**
+(`BAL_DB_SEARCH` lee de BD, no de memoria) con objeto `'IU02'` y
+extnumber=el GUID.
+
+### Bug encontrado y corregido: `ROLLBACK WORK` resetea `SY-SUBRC`
+
+`ES_ERROR-CODE` salía siempre `'000'` en el camino NOK porque se
+capturaba `sy-subrc` DESPUÉS de `ROLLBACK WORK`, que lo resetea a `0`
+como efecto colateral. Fix: capturar `sy-subrc` (y el respaldo de
+`SY-MSG*`) en una variable local **antes** de llamar a `ROLLBACK
+WORK`. `zfi_fm_billing_execute` no tiene este problema porque no hace
+`ROLLBACK WORK` en su camino de error.
+
+### Cómo encontrar datos de prueba
+
+El `BELNR` que genera `zfi_fm_billing_execute` en su propio camino OK
+(o cualquier documento de cálculo real, `ERCH-BELNR`). Para probar el
+camino NOK: llamar dos veces con el mismo `BELNR` (la segunda vez da
+"ya anulado", mensaje específico real recuperado del log).
+
+### Pendiente / no verificado
+
+- Anulación de tanda completa (`EBISID-WHOLERUNRAD`) fuera de
+  alcance — a definir con Diego.
+- Autorización RFC del usuario técnico sobre el documento/contrato —
+  no verificado.
+
+## zfi_fm_invoice_create — contexto (EA19, SAP_ATC_0052)
+
+RFC `ZFI_FM_INVOICE_CREATE`, grupo `ZFI_FG_INV_CREATE`. Emitir factura
+de un socio comercial/cuenta contrato concreto. **Estado: PRIMERA
+VERSIÓN, sin probar todavía.** Detalle narrativo completo en
+`zfi_fm_invoice_create/README.md` y
+`zfi_fm_invoice_create/docs/investigacion.md`.
+
+### Alcance (decisión del usuario)
+
+`EA19` ("Crear factura - creación individual", programa `REAINV05`)
+trabaja a nivel de **socio comercial + cuenta contrato** (FI-CA), a
+diferencia de `EA00`/`EA20` (nivel de contrato IS-U). Esta versión
+cubre el caso simple de **un único socio/cuenta concreto**, sin
+selección masiva por rangos.
+
+### Interfaz
+
+| Parámetro | Dir. | Tipo | Oblig. |
+|---|---|---|---|
+| `I_PARTNER` | Import | `ERDK-PARTNER` | No* |
+| `I_VKONTO` | Import | `ERDK-VKONT` | No* |
+| `I_BLDAT` | Import | `BLDAT` | No (default hoy) |
+| `I_BUDAT` | Import | `BUDAT_KK` | No (default hoy) |
+| `I_SIMULATED` | Import | `SIMULATED` | No (default espacio) |
+| `E_RESULT` | Export | `CHAR3` | — |
+| `ES_ERROR` | Export | `ZFI_DE_XX_WS_ERROR` | — (solo NOK) |
+| `ET_OPBEL` | Export | `TTISU_INVOICE_NUMBER_BR` (línea `INV_OPBEL`) | — |
+
+*Al menos uno de los dos obligatorio.
+
+### Cadena real (localizada depurando `REAINV05`)
+
+1. `FORM SET_INVOICE_PARAM` (include `MEAINV01`) arma `ISU21_
+   INVOICE_PARAM` — no replicada tal cual, construimos la llamada
+   directo.
+2. **`ISU_INV_SINGLE_PROCESSING`** — núcleo real. `X_VKONTO`/
+   `X_PARTNER` como valores sueltos (la propia función los convierte
+   en rangos internamente, NO hace falta construir `ISU_RANGES`
+   nosotros). Decisiones clave:
+   - `X_DIALOG = space` (su default es `'X'`) y `X_SHOW_RESULTS =
+     space` (su default también `'X'`) — IMPRESCINDIBLES: dejarlos en
+     su valor por defecto hace que al final llame a
+     `ISU_INV_SHOW_RESULTS` (pantalla interactiva) en vez de relanzar
+     con `RAISE` explícito. El `DEFAULT` del interface solo aplica si
+     el parámetro no se pasa EN ABSOLUTO, no si se pasa vacío — por
+     eso hay que pasarlos explícitamente a `space`.
+   - `X_FIKEY` sin informar: con `X_DIALOG=space`, `FKK_FIKEY_CHECK`
+     la genera automáticamente sin preguntar (aunque en pantalla
+     aparece como obligatoria).
+   - `XY_HANDLE`/`X_LOG_OBJECT` sin informar: la propia función abre y
+     cierra su log de aplicación internamente (`protocol_init`/
+     `protocol_handling`) — no gestionar handle propio aquí.
+   - `X_ERGRD` sin informar (default `'01'` = "crear factura", coincide
+     con el propósito de esta variante de pantalla).
+3. Si `SY-SUBRC<>0`, o si `ET_OPBEL` vacío con `SY-SUBRC=0` (igual que
+   hace `REAINV05`: "no invoice document was created" se trata como
+   error) → `NOK`.
+4. Si OK: `COMMIT WORK` (de seguridad — `XY_PARAM-INV_COMMIT` se
+   fuerza a `'X'` dentro de la propia función, sugiere que ya comete
+   internamente por cuenta procesada; `REAINV05` no hace su propio
+   commit tampoco).
+
+### Mensajes de error — DIFERENTE de EA00/EA20 (sin confirmar aún)
+
+A diferencia de `ISU_SCHEMA_EXECUTE` (EA00, `AJ 097`) e
+`ISU_BILL_CANCELLATION` (EA20, `AH 613`), aquí el código usa
+`MAC_MSG_REPEAT` (no `MAC_MSG_PUTX`/`MAC_MSG_PUTX_WP`) al propagar
+errores de `ISU_INV_TRIG_SELECT_DISTINCT`/`ISU_INV_ACC_PROCESSING` —
+por su nombre, repite el mensaje activo tal cual en vez de
+sustituirlo por uno genérico. Por eso esta primera versión usa
+`SY-MSGID`/`MSGNO`/`MSGTY`/`MSGV1-4` directo (igual que
+`zfi_fm_invoice_reprint`), **sin** el mecanismo de lectura del log BAL
+de `zfi_fm_billing_execute`/`zfi_fm_billing_cancel`.
+
+**No confirmado todavía con una prueba real** — si al probar sale un
+mensaje genérico en vez del específico, aplicar el mismo mecanismo de
+`BAL_DB_SEARCH`+`BAL_DB_LOAD`+`BAL_LOG_MSG_READ` ya validado en
+`zfi_fm_billing_execute`/`zfi_fm_billing_cancel` (código reutilizable
+tal cual, ver sus secciones arriba).
+
+Las excepciones finales se lanzan con `RAISE` explícito (no `MESSAGE
+TYPE A`), así que no se espera `SYSTEM_FAILURE` por esta vía.
+
+### Tipo de salida `ET_OPBEL`
+
+`YT_OPBEL` (parámetro `TABLES` clásico de la FM) usa estructura
+`INV_OPBEL` (un campo, `OPBEL` `CHAR12`). Tipo tabla estándar usado:
+`TTISU_INVOICE_NUMBER_BR` (nombre sugiere IS-U Brasil/simulador de
+facturación, pero estructuralmente es justo lo que hace falta — mismo
+caso que `T_BC_BELNR_SIM` en `zfi_fm_billing_execute`).
+
+### Pendiente — ESTO ES LO PRIMERO A HACER
+
+- **No probado todavía en QA/SE37** — ni camino OK ni NOK. Activar el
+  grupo de función (ver README) y probar con un socio/cuenta real
+  (buscar uno con algo pendiente de facturar).
+- Confirmar si hace falta el mecanismo de lectura del log BAL para
+  mensajes de error (ver sección de arriba).
+- Selección masiva/por rangos, simulación con revisión previa, otros
+  motivos de emisión (`X_ERGRD` ≠ `'01'`) — fuera de alcance.
+- Autorización RFC del usuario técnico — no verificado.
