@@ -1,10 +1,13 @@
 # zfi_fm_invoice_create — contexto (EA19, SAP_ATC_0052)
 
 RFC `ZFI_FM_INVOICE_CREATE`, grupo `ZFI_FG_INV_CREATE`. Emitir factura
-de un socio comercial/cuenta contrato concreto. **Estado: camino OK
-validado en QA** (22/12/2026; `I_VKONTO=2009763286` →
-`ET_OPBEL=610000009130`). Camino NOK todavía sin probar. Detalle
-narrativo completo en
+de un socio comercial/cuenta contrato concreto. **Estado: validado en
+QA** (22/12/2026; OK con `I_VKONTO=2009763286` →
+`ET_OPBEL=610000009130`; NOK con el mismo `I_VKONTO` ya facturado →
+`ES_ERROR-CODE='102'`, "No se generó ningún documento de factura").
+Ojo: ese NOK es nuestra propia validación, no un error real de SAP vía
+`SY-MSG*` — sigue sin confirmarse el caso `MAC_MSG_REPEAT` (ver
+abajo). Detalle narrativo completo en
 `README.md` y `docs/investigacion.md` de esta carpeta — esto es un
 resumen operativo.
 
@@ -101,11 +104,12 @@ caso que `T_BC_BELNR_SIM` en `zfi_fm_billing_execute`).
 
 ## Pendiente — ESTO ES LO PRIMERO A HACER
 
-- **Camino OK confirmado en QA** (`I_VKONTO=2009763286` →
-  `ET_OPBEL=610000009130`). **Camino NOK sin probar todavía.**
-- Confirmar si hace falta el mecanismo de lectura del log BAL para
-  mensajes de error (ver sección de arriba) — necesita un caso NOK
-  real para comprobarlo.
+- **Caminos OK y NOK (propio) confirmados en QA.** El NOK probado es
+  nuestra validación de `ET_OPBEL` vacío, no un error real de SAP.
+- Falta probar un NOK de **error real de SAP** (`ISU_INV_TRIG_
+  SELECT_DISTINCT`/`ISU_INV_ACC_PROCESSING`) para confirmar si
+  `SY-MSG*` basta (`MAC_MSG_REPEAT`) o hace falta el mecanismo de
+  lectura del log BAL (ver sección de arriba).
 - Selección masiva/por rangos, simulación con revisión previa, otros
   motivos de emisión (`X_ERGRD` ≠ `'01'`) — fuera de alcance.
 - Autorización RFC del usuario técnico — no verificado.

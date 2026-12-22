@@ -175,12 +175,20 @@ prueba) → `E_RESULT = 'OK'`, `ET_OPBEL` con 1 entrada
 sección anterior) soluciona el bloqueo, y que el resto de la cadena
 (`ISU_INV_SINGLE_PROCESSING`) funciona correctamente para este caso.
 
+Camino NOK (de nuestra propia validación, no de un error real de SAP):
+mismo `I_VKONTO = 2009763286` otra vez (ya facturado, nada pendiente)
+→ `E_RESULT = 'NOK'`, `ES_ERROR-CODE = '102'`, `ES_ERROR-DESCRIPTION =
+"No se generó ningún documento de factura"` — tal cual esperado.
+
 ## Pendiente / no verificado
 
-- Camino NOK — todavía no probado con un caso real que falle. Sigue
-  sin confirmarse si `SY-MSG*` basta para el mensaje específico o si
-  hace falta el mecanismo de lectura del log BAL (ver sección de
-  mensajes de error arriba).
+- Un caso NOK que venga de un **error real de SAP** (vía
+  `ISU_INV_TRIG_SELECT_DISTINCT`/`ISU_INV_ACC_PROCESSING`, `SY-MSG*`/
+  `MAC_MSG_REPEAT`) sigue sin probarse — lo único probado hasta ahora
+  es nuestra propia validación de `ET_OPBEL` vacío, que no pasa por
+  esa ruta. Sigue sin confirmarse si `SY-MSG*` basta para el mensaje
+  específico o si hace falta el mecanismo de lectura del log BAL (ver
+  sección de mensajes de error arriba).
 - Selección masiva/por rangos (varios socios comerciales/cuentas a la
   vez), simulación con revisión previa, otros motivos de emisión
   (`X_ERGRD` distinto de `'01'`) fuera de alcance de esta primera

@@ -22,7 +22,12 @@ fuente de `ISU_INV_SINGLE_PROCESSING`. Ver el detalle completo en
   `3012505457`, con un documento de cálculo recién generado sin
   facturar) → `E_RESULT = 'OK'`, `ET_OPBEL` con el documento de
   factura generado (`610000009130`).
-- Camino NOK: pendiente de probar todavía.
+- Camino NOK: mismo `I_VKONTO = 2009763286` otra vez (ya facturado,
+  nada pendiente) → `E_RESULT = 'NOK'`, `ES_ERROR-CODE = '102'`,
+  `ES_ERROR-DESCRIPTION = "No se generó ningún documento de factura"`
+  — tal cual esperado (nuestra propia validación de `ET_OPBEL` vacío).
+  Sigue sin confirmarse un caso NOK que venga de un error real de SAP
+  vía `SY-MSG*`/`MAC_MSG_REPEAT` (ver `docs/investigacion.md`).
 
 Por el camino se encontró y corrigió un bug de diseño: `X_FIKEY`
 (clave de reconciliación) no se podía dejar vacía como se asumió al
