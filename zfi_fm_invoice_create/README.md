@@ -53,19 +53,22 @@ docs/
 
 1. Valida que al menos `I_PARTNER` o `I_VKONTO` esté informado.
 2. Aplica fecha de hoy si `I_BLDAT`/`I_BUDAT` vienen vacíos.
-3. Llama a `ISU_INV_SINGLE_PROCESSING` con `X_DIALOG = space` y
+3. Genera la clave de reconciliación con `FKK_CALL_EVENT_1113`
+   (`I_HERKF='R4'`, `I_APPLK='R'`) — **probado en QA que no se puede
+   dejar vacía** (ver `docs/investigacion.md`).
+4. Llama a `ISU_INV_SINGLE_PROCESSING` con `X_DIALOG = space` y
    `X_SHOW_RESULTS = space` (para evitar cualquier pantalla
    interactiva y forzar que las excepciones se propaguen con `RAISE`
-   explícito). `X_FIKEY`, `XY_HANDLE` y `X_LOG_OBJECT` no se informan:
-   la propia función genera la clave de reconciliación y gestiona su
+   explícito), pasando la clave generada como `X_FIKEY`. `XY_HANDLE`
+   y `X_LOG_OBJECT` no se informan: la propia función gestiona su
    propio log de aplicación internamente.
-4. Si `SY-SUBRC <> 0`, o si no se generó ningún documento de factura
+5. Si `SY-SUBRC <> 0`, o si no se generó ningún documento de factura
    (`ET_OPBEL` vacío con `SY-SUBRC = 0`): `NOK`. El mensaje se
    construye directamente de `SY-MSGID`/`MSGNO`/`MSGTY`/`MSGV1-4` (sin
    el mecanismo de lectura del log BAL de `ZFI_FM_BILLING_EXECUTE`/
    `ZFI_FM_BILLING_CANCEL` — pendiente de confirmar si hace falta
    aquí también, ver `docs/investigacion.md`).
-5. Si OK: `COMMIT WORK` y `E_RESULT = 'OK'` (sin rellenar `ES_ERROR`).
+6. Si OK: `COMMIT WORK` y `E_RESULT = 'OK'` (sin rellenar `ES_ERROR`).
 
 ## Instalación en SAP (SE80 / SE37)
 

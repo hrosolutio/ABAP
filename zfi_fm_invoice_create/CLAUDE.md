@@ -45,9 +45,16 @@ selección masiva por rangos.
      con `RAISE` explícito. El `DEFAULT` del interface solo aplica si
      el parámetro no se pasa EN ABSOLUTO, no si se pasa vacío — por
      eso hay que pasarlos explícitamente a `space`.
-   - `X_FIKEY` sin informar: con `X_DIALOG=space`, `FKK_FIKEY_CHECK`
-     la genera automáticamente sin preguntar (aunque en pantalla
-     aparece como obligatoria).
+   - `X_FIKEY`: **PROBADO EN QA que NO se puede dejar vacío** —
+     `FKK_FIKEY_CHECK` exige un valor incluso con `X_DIALOG=space`
+     (`I_OPEN_WITHOUT_DIALOG='X'` solo evita preguntar al abrir una
+     clave YA dada, no genera una desde la nada; da error `>0` `594`
+     "Indique una clave de reconciliación"). Se genera con
+     `CALL FUNCTION 'FKK_CALL_EVENT_1113'` (`I_HERKF='R4'`,
+     `I_APPLK='R'`, `IMPORTING E_FIKEY`) — misma llamada que usa
+     `REAINV05` para la propuesta en pantalla, devuelve algo tipo
+     `AAMMDD-NNN`. (`FKK_FIKEY_OPEN` NO sirve de alternativa: exige
+     que `I_FIKEY` ya venga informado, no genera un valor nuevo.)
    - `XY_HANDLE`/`X_LOG_OBJECT` sin informar: la propia función abre y
      cierra su log de aplicación internamente (`protocol_init`/
      `protocol_handling`) — no gestionar handle propio aquí.

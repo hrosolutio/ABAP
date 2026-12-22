@@ -51,12 +51,23 @@ Interfaz completa y código fuente verificados en SE37. Puntos clave:
   se informa en absoluto, no si se informa vacío).
 - `X_SHOW_RESULTS` (`DEFAULT 'X'`): mismo razonamiento, hay que pasar
   `space` explícito.
-- `X_FIKEY` (clave de reconciliación, `OPTIONAL`): si se deja vacía y
-  `XY_PARAM-DIALOG` queda vacío (nuestro caso, al pasar `X_DIALOG =
-  space`), el código hace `xno_dialog = 'X'` y llama a
-  `CALL FUNCTION 'FKK_FIKEY_CHECK'` con `i_open_without_dialog =
-  xno_dialog` - permite que la clave se **genere automáticamente** sin
-  preguntar. No hace falta que el llamador la informe.
+- `X_FIKEY` (clave de reconciliación, `OPTIONAL`): **PROBADO EN QA
+  (22/12/2026) que la hipótesis original de abajo era incorrecta**.
+  Dejarla vacía da error real: `>0` `594` ("Indique una clave de
+  reconciliación"). `I_OPEN_WITHOUT_DIALOG='X'` en `FKK_FIKEY_CHECK`
+  NO genera una clave nueva desde la nada - solo evita preguntar si
+  hay que abrir/confirmar una que YA se le pasa. Hace falta generar
+  el valor nosotros mismos antes de llamar. Localizado depurando
+  `REAINV05` (`EVENT INITIALIZATION`, antes de que se muestre la
+  pantalla): genera el valor sugerido con
+  `CALL FUNCTION 'FKK_CALL_EVENT_1113'` (`I_HERKF='R4'`, `I_APPLK='R'`,
+  `IMPORTING E_FIKEY`) - devuelve un valor tipo `AAMMDD-NNN`
+  (verificado en el depurador: `"261222-001"` para el 22/12/2026,
+  cabe en los 12 caracteres de `FIKEY_KK`). Replicado: se llama a esta
+  misma función para generar `X_FIKEY` antes de `ISU_INV_SINGLE_
+  PROCESSING`, no se deja vacío. (`FKK_FIKEY_OPEN` se investigó como
+  alternativa pero NO sirve: necesita que `I_FIKEY` ya venga
+  informado, no genera un valor nuevo por sí sola.)
 - `XY_HANDLE` (`LIKE EMSG_GEN-HANDLE DEFAULT ' '`) y `X_LOG_OBJECT`
   (`OPTIONAL`): si ambos quedan vacíos, el código hace:
   ```

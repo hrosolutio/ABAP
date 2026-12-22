@@ -53,13 +53,18 @@ FUNCTION zfi_fm_invoice_create.
 *   (ISU_INV_SHOW_RESULTS).
 * - X_SHOW_RESULTS = space (no 'X', su valor por defecto): por la
 *   misma razón - evita la pantalla de resultados interactiva.
-* - X_FIKEY (clave de reconciliación) no se informa: el código fuente
-*   muestra que, si se deja vacía y X_DIALOG = space, la propia
-*   función permite que FKK_FIKEY_CHECK la genere automáticamente sin
-*   preguntar (I_OPEN_WITHOUT_DIALOG = 'X' cuando XY_PARAM-DIALOG está
-*   vacío) - no hace falta que el llamador la informe, aunque en
-*   pantalla aparezca como obligatoria (ahí es obligatoria porque el
-*   usuario puede querer reutilizar una clave existente).
+* - X_FIKEY (clave de reconciliación): PROBADO EN QA (22/12/2026) que
+*   dejarla vacía NO funciona - FKK_FIKEY_CHECK exige un valor no
+*   vacío incluso con I_OPEN_WITHOUT_DIALOG='X' (ese flag solo evita
+*   preguntar si hay que abrir una clave EXISTENTE sin confirmación,
+*   no genera una nueva desde la nada): da error ">0" 594 ("Indique
+*   una clave de reconciliación"). Localizado en REAINV05 (depurando)
+*   cómo genera el valor por defecto que se ve en pantalla: CALL
+*   FUNCTION 'FKK_CALL_EVENT_1113' (I_HERKF='R4', I_APPLK='R') IMPORTING
+*   E_FIKEY - devuelve un valor tipo "AAMMDD-NNN" (fecha + contador,
+*   verificado en el depurador: "261222-001"). Replicado aquí: se
+*   genera con esta misma llamada antes de invocar ISU_INV_SINGLE_
+*   PROCESSING, y se pasa como X_FIKEY (no se deja vacío).
 * - XY_HANDLE y X_LOG_OBJECT no se informan: el código fuente muestra
 *   que, si ambos se dejan vacíos, la propia función abre y cierra su
 *   propio log de aplicación internamente (PERFORM protocol_init /
@@ -120,6 +125,7 @@ FUNCTION zfi_fm_invoice_create.
   DATA: lv_bldat      TYPE bldat,
         lv_budat      TYPE budat_kk,
         lv_handle     TYPE emsg_gen-handle,
+        lv_fikey      TYPE fikey_kk,
         ls_invoice_param TYPE isu21_invoice_param,
         lt_opbel      TYPE ttisu_invoice_number_br,
         lv_desc       TYPE string.
@@ -152,8 +158,35 @@ FUNCTION zfi_fm_invoice_create.
   ENDIF.
 
 *----------------------------------------------------------------------*
+* 2b. Generar clave de reconciliación (ver cabecera: no se puede dejar
+*     vacía, FKK_FIKEY_CHECK la exige incluso sin diálogo). Misma
+*     llamada que usa REAINV05 para la propuesta de la pantalla.
+*----------------------------------------------------------------------*
+  CALL FUNCTION 'FKK_CALL_EVENT_1113'
+    EXPORTING
+      i_herkf       = 'R4'
+      i_applk       = 'R'
+    IMPORTING
+      e_fikey       = lv_fikey
+    EXCEPTIONS
+      error_message = 1
+      OTHERS        = 2.
+
+  IF sy-subrc <> 0.
+    e_result      = 'NOK'.
+    es_error-code = |{ sy-subrc }|.
+    IF sy-msgid IS NOT INITIAL.
+      lv_desc = |Error SAP { sy-msgid } { sy-msgno } (tipo { sy-msgty }): { sy-msgv1 } { sy-msgv2 }|.
+      es_error-description = lv_desc.
+    ELSE.
+      es_error-description = |Error técnico en FKK_CALL_EVENT_1113 (sy-subrc { sy-subrc })|.
+    ENDIF.
+    RETURN.
+  ENDIF.
+
+*----------------------------------------------------------------------*
 * 3. Emisión de la factura (equivalente a REAINV05 / EA19, creación
-*    individual). X_FIKEY, XY_HANDLE y X_LOG_OBJECT sin informar (ver
+*    individual). XY_HANDLE y X_LOG_OBJECT sin informar (ver
 *    cabecera): la propia función los gestiona/genera automáticamente.
 *----------------------------------------------------------------------*
   CALL FUNCTION 'ISU_INV_SINGLE_PROCESSING'
@@ -165,6 +198,7 @@ FUNCTION zfi_fm_invoice_create.
       x_dialog       = space
       x_show_results = space
       x_simulated    = i_simulated
+      x_fikey        = lv_fikey
     TABLES
       yt_opbel       = lt_opbel
     CHANGING
