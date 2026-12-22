@@ -11,12 +11,23 @@ Replica el comportamiento de la transacción estándar **EA19**
 externo (vía MuleSoft), la factura de un socio comercial/cuenta
 contrato concreto.
 
-## Estado: PRIMERA VERSIÓN, sin probar
+## Estado: camino OK validado en QA (22/12/2026)
 
 Cadena real localizada depurando `REAINV05` y leyendo el código
-fuente de `ISU_INV_SINGLE_PROCESSING`. **No probado todavía en
-SE37.** Ver el detalle completo en `docs/investigacion.md` y en los
-comentarios del propio `.abap`.
+fuente de `ISU_INV_SINGLE_PROCESSING`. Ver el detalle completo en
+`docs/investigacion.md` y en los comentarios del propio `.abap`.
+
+**Probado en QA, vía SE37:**
+- Camino OK: `I_VKONTO = 2009763286` (cuenta del contrato
+  `3012505457`, con un documento de cálculo recién generado sin
+  facturar) → `E_RESULT = 'OK'`, `ET_OPBEL` con el documento de
+  factura generado (`610000009130`).
+- Camino NOK: pendiente de probar todavía.
+
+Por el camino se encontró y corrigió un bug de diseño: `X_FIKEY`
+(clave de reconciliación) no se podía dejar vacía como se asumió al
+principio — ver `docs/investigacion.md` para el detalle del fix
+(`FKK_CALL_EVENT_1113`).
 
 **Alcance de esta primera versión** (decisión del usuario, sin DF ni
 contexto de Diego): `EA19` trabaja a nivel de socio comercial + cuenta

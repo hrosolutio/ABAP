@@ -165,13 +165,22 @@ fielmente el comportamiento real (ni `REAINV05` ni
 tuvimos en `ZFI_FM_BILLING_CANCEL` (`ROLLBACK WORK` resetea `SY-SUBRC`
 a `0`).
 
+## Probado en QA (22/12/2026)
+
+Camino OK confirmado: `I_VKONTO = 2009763286` (cuenta del contrato
+`3012505457`, usado antes en `ZFI_FM_BILLING_EXECUTE` — se le generó
+un documento de cálculo fresco sin facturar justo antes de esta
+prueba) → `E_RESULT = 'OK'`, `ET_OPBEL` con 1 entrada
+(`610000009130`). Confirma que la generación de `X_FIKEY` (ver
+sección anterior) soluciona el bloqueo, y que el resto de la cadena
+(`ISU_INV_SINGLE_PROCESSING`) funciona correctamente para este caso.
+
 ## Pendiente / no verificado
 
-- No probado todavía en QA (ni camino OK ni NOK) — primera versión.
-- Si el mecanismo simple de `SY-MSG*` basta para recuperar el mensaje
-  específico de negocio, o hace falta el mecanismo de lectura del log
-  BAL (ver sección de mensajes de error arriba) — pendiente de
-  confirmar con un caso real que falle.
+- Camino NOK — todavía no probado con un caso real que falle. Sigue
+  sin confirmarse si `SY-MSG*` basta para el mensaje específico o si
+  hace falta el mecanismo de lectura del log BAL (ver sección de
+  mensajes de error arriba).
 - Selección masiva/por rangos (varios socios comerciales/cuentas a la
   vez), simulación con revisión previa, otros motivos de emisión
   (`X_ERGRD` distinto de `'01'`) fuera de alcance de esta primera
