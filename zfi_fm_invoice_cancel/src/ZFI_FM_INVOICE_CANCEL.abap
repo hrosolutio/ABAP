@@ -100,6 +100,14 @@ FUNCTION zfi_fm_invoice_cancel.
 *      para el lado de CÁLCULO que sí falló - replicado igual que
 *      REACAN04.
 *
+* CONVERSIÓN DE TIPOS (confirmado en SE11, 22/12/2026): ISU_SELECT_
+* BILL_DOC devuelve YT_BELNR tipado STRUC_BELNR (campo BELNR), pero
+* ISU_REVERSE_CA_BILL_DOC espera XT_BELNR tipado INV_OPBEL (campo
+* OPBEL) - mismo CHAR12 pero campos con nombre distinto, igual que
+* RFGEN-HEADER/ISUACCADDRDATA en zfi_fm_invoice_reprint. Se convierte
+* explícitamente campo a campo (ver paso 6b), no se reutiliza la
+* misma tabla para las dos llamadas.
+*
 * MENSAJES DE ERROR: ni ISU_SELECT_BILL_DOC ni ISU_REVERSE_CA_BILL_DOC
 * (código fuente verificado) usan un mensaje genérico de envoltura
 * (MAC_MSG_PUTX/MAC_MSG_PUTX_WP) - usan MAC_MSG_REPEAT/MAC_MSG_OTHERS,
@@ -129,15 +137,17 @@ FUNCTION zfi_fm_invoice_cancel.
         lv_augbd      TYPE fkkop-augbd,
         ls_te507_04   TYPE te507_04,
         lt_erchc      TYPE erchc_tab,
-*       PENDIENTE DE VERIFICAR (ver cabecera): ISU_SELECT_BILL_DOC
-*       devuelve YT_BELNR tipado STRUC_BELNR, pero ISU_REVERSE_CA_
-*       BILL_DOC espera XT_BELNR tipado INV_OPBEL (un campo, OPBEL).
-*       Si STRUC_BELNR no tiene un campo OPBEL con ese mismo nombre,
-*       reutilizar la misma tabla para las dos llamadas es incorrecto
-*       (mismo tipo de error que tuvimos con RFGEN-HEADER/
-*       ISUACCADDRDATA en zfi_fm_invoice_reprint) - NO activar/probar
-*       esto en SAP hasta confirmar la estructura real de STRUC_BELNR.
+*       CONFIRMADO EN SE11 (22/12/2026): STRUC_BELNR tiene el campo
+*       BELNR (CHAR12), NO OPBEL - distinto de INV_OPBEL (campo
+*       OPBEL, mismo CHAR12). Mismo tipo de situación que RFGEN-HEADER
+*       /ISUACCADDRDATA en zfi_fm_invoice_reprint: mismo tamaño de
+*       memoria, pero NO es seguro asumir que un MOVE/reutilización
+*       directa entre ellos sea correcto solo por eso - se usan dos
+*       tablas distintas y se convierte explícitamente campo a campo.
         lt_belnr      TYPE STANDARD TABLE OF struc_belnr,
+        ls_belnr      TYPE struc_belnr,
+        lt_opbel_canc TYPE STANDARD TABLE OF inv_opbel,
+        ls_opbel_canc TYPE inv_opbel,
         lt_st_opbel   TYPE e_printdoc_tab,
         ls_canc_param TYPE isu21_canc_param,
         lv_desc       TYPE string.
@@ -295,6 +305,17 @@ FUNCTION zfi_fm_invoice_cancel.
   ENDIF.
 
 *----------------------------------------------------------------------*
+* 6b. Conversión de STRUC_BELNR (BELNR) a INV_OPBEL (OPBEL) - ver nota
+*     en la declaración de datos: no son el mismo tipo, aunque ambos
+*     sean CHAR12.
+*----------------------------------------------------------------------*
+  LOOP AT lt_belnr INTO ls_belnr.
+    CLEAR ls_opbel_canc.
+    ls_opbel_canc-opbel = ls_belnr-belnr.
+    APPEND ls_opbel_canc TO lt_opbel_canc.
+  ENDLOOP.
+
+*----------------------------------------------------------------------*
 * 7. Anulación real de la factura y de los documentos de cálculo
 *    asociados (equivalente al núcleo de REACAN04).
 *----------------------------------------------------------------------*
@@ -306,7 +327,7 @@ FUNCTION zfi_fm_invoice_cancel.
     IMPORTING
       yt_st_opbel        = lt_st_opbel
     TABLES
-      xt_belnr           = lt_belnr
+      xt_belnr           = lt_opbel_canc
     CHANGING
       xy_canc_param      = ls_canc_param
     EXCEPTIONS

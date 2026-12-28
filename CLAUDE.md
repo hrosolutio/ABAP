@@ -114,7 +114,7 @@ traza de la investigación, sigue en `<desarrollo>/README.md` y
 | `zfi_fm_billing_execute/` | EA00 (ejecutar cálculo) | Validado en QA |
 | `zfi_fm_billing_cancel/` | EA20 (anular cálculo) | Validado en QA |
 | `zfi_fm_invoice_create/` | EA19 (emitir factura) | Validado en QA (OK y NOK propio) |
-| `zfi_fm_invoice_cancel/` | EA13 (anular factura) | Primera versión, **NO ACTIVAR** (pendiente verificar tipos) |
+| `zfi_fm_invoice_cancel/` | EA13 (anular factura) | Primera versión, sin probar |
 
 Pendientes: `SAP_ATC_006` (bloqueado por Diego), `SAP_ATC_008`
 (exponer R1 existente).
@@ -512,20 +512,20 @@ caso que `T_BC_BELNR_SIM` en `zfi_fm_billing_execute`).
 
 RFC `ZFI_FM_INVOICE_CANCEL`, grupo `ZFI_FG_INV_CANCEL`. Anular un
 documento de factura junto con los documentos de cálculo que
-contiene. **Estado: PRIMERA VERSIÓN, NO ACTIVAR TODAVÍA EN SAP** —
-pendiente de verificar un posible problema de tipos (ver abajo).
+contiene. **Estado: PRIMERA VERSIÓN, sin probar todavía en QA.**
 Detalle narrativo completo en `zfi_fm_invoice_cancel/README.md` y
 `zfi_fm_invoice_cancel/docs/investigacion.md`.
 
-### BLOQUEANTE antes de activar
+### Gotcha de tipos ya resuelto (no reabrir)
 
-`ISU_SELECT_BILL_DOC` devuelve `YT_BELNR` tipado `STRUC_BELNR`;
-`ISU_REVERSE_CA_BILL_DOC` espera `XT_BELNR` tipado `INV_OPBEL` (un
-campo, `OPBEL`). **No verificado todavía si `STRUC_BELNR` tiene un
-campo con ese mismo nombre** — mismo tipo de error que `RFGEN-HEADER`
-vs `ISUACCADDRDATA` en `zfi_fm_invoice_reprint`. Verificar en SE11
-antes de activar/probar; si los nombres de campo difieren, declarar
-dos tablas internas distintas y convertir explícitamente.
+`ISU_SELECT_BILL_DOC` devuelve `YT_BELNR` tipado `STRUC_BELNR` (campo
+`BELNR`); `ISU_REVERSE_CA_BILL_DOC` espera `XT_BELNR` tipado
+`INV_OPBEL` (campo `OPBEL`). **Confirmado en SE11 (22/12/2026)**:
+mismo `CHAR12`, nombre de campo distinto — mismo tipo de situación que
+`RFGEN-HEADER`/`ISUACCADDRDATA` en `zfi_fm_invoice_reprint`. El código
+ya declara dos tablas internas distintas y convierte explícitamente
+(`LOOP`+`APPEND`, paso 6b) — no reutilizar la misma tabla para las dos
+llamadas si se toca este código.
 
 ### Alcance (decisión del usuario)
 
@@ -601,7 +601,6 @@ con un caso real todavía (mismo pendiente que EA19).
 
 ### Pendiente / no verificado
 
-- **BLOQUEANTE**: estructura real de `STRUC_BELNR` (ver arriba).
 - No probado todavía en QA — primera versión.
 - Integración CI deshabilitada deliberadamente, no replicada.
 - Selección manual de documentos de cálculo y cadenas de correcciones

@@ -148,8 +148,11 @@ clave:
 - `XT_BELNR` (parámetro `TABLES` clásico) tipado **`INV_OPBEL`** (un
   único campo, `OPBEL` — confirmado en SE11 para `ZFI_FM_INVOICE_
   CREATE`). Esto es DISTINTO del tipo `STRUC_BELNR` que devuelve
-  `ISU_SELECT_BILL_DOC` (ver arriba) — **pendiente de confirmar si
-  son campo-compatibles o si hace falta convertir explícitamente**.
+  `ISU_SELECT_BILL_DOC` (ver arriba) — **confirmado en SE11
+  (22/12/2026): `STRUC_BELNR` tiene el campo `BELNR`, no `OPBEL`**
+  (mismo `CHAR12`, nombre distinto). Se convierte explícitamente
+  campo a campo (`LOOP`+`APPEND`) entre las dos tablas, no se
+  reutiliza la misma.
 - Semántica de error en dos fases (código fuente de `ISU_REVERSE_CA_
   BILL_DOC` y del manejo de errores en `REACAN04` verificados): si
   falla con `GENERAL_FAULT_BILL` (`SY-SUBRC = 6`), el storno del
@@ -176,11 +179,6 @@ ahí).
 
 ## Pendiente / no verificado
 
-- **BLOQUEANTE, verificar antes de activar/probar**: estructura real
-  de `STRUC_BELNR` (campo(s) exacto(s)) — si no es compatible con
-  `INV_OPBEL` (campo `OPBEL`), hace falta declarar dos tablas internas
-  distintas y convertir explícitamente entre ellas antes de pasar los
-  datos de `ISU_SELECT_BILL_DOC` a `ISU_REVERSE_CA_BILL_DOC`.
 - No probado todavía en QA (ni camino OK ni NOK) — primera versión.
 - Si el mecanismo simple de `SY-MSG*` basta para el mensaje
   específico, o hace falta el mecanismo de lectura del log BAL (ver

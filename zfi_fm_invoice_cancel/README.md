@@ -12,14 +12,14 @@ individual") para anular, desde un sistema externo (vía MuleSoft), un
 documento de factura concreto junto con los documentos de cálculo que
 contiene.
 
-## Estado: PRIMERA VERSIÓN, **NO ACTIVAR TODAVÍA EN SAP**
+## Estado: PRIMERA VERSIÓN, sin probar
 
-Hay un punto pendiente de verificar que puede requerir cambios en el
-código antes de poder probarlo (ver `docs/investigacion.md`, sección
-"Pendiente"): la estructura real de `STRUC_BELNR` (salida de
-`ISU_SELECT_BILL_DOC`) frente a `INV_OPBEL` (entrada de
-`ISU_REVERSE_CA_BILL_DOC`) — si sus campos no son compatibles, hace
-falta ajustar el código antes de activarlo.
+Confirmado en SE11 (22/12/2026): `STRUC_BELNR` (salida de
+`ISU_SELECT_BILL_DOC`) tiene el campo `BELNR`, distinto de `INV_OPBEL`
+(campo `OPBEL`, entrada de `ISU_REVERSE_CA_BILL_DOC`) — mismo `CHAR12`
+pero nombres de campo distintos. El código ya convierte explícitamente
+entre ambas tablas (no reutiliza la misma), así que no es bloqueante
+para activar y probar.
 
 Cadena real localizada leyendo el código fuente de `REACAN04` y de
 las FM que llama (sin depurar, salvo dos constantes puntuales
@@ -82,10 +82,6 @@ docs/
 8. Si OK: `COMMIT WORK` y `E_RESULT = 'OK'` (sin rellenar `ES_ERROR`).
 
 ## Instalación en SAP (SE80 / SE37)
-
-**No crear/activar todavía** — ver el aviso de "Estado" arriba.
-Cuando se confirme la estructura de `STRUC_BELNR` y se ajuste el
-código si hace falta:
 
 1. Crear el grupo de función **`ZFI_FG_INV_CANCEL`**.
 2. Sustituir el contenido del include TOP del grupo
