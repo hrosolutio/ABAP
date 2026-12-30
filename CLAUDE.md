@@ -544,7 +544,7 @@ encadenadas.
 |---|---|---|---|
 | `I_OPBEL` | Import | `OPBEL_KK` | Sí |
 | `I_AUGBD` | Import | `FKKOP-AUGBD` | No (default hoy) |
-| `I_ICREASON` | Import | `ERDK-ICREASON` | No (default espacio) |
+| `I_ICREASON` | Import | `ERDK-ICREASON` | Sí (debe existir en `TE272`) |
 | `I_ABP_SAVE` | Import | `EINV01-ABP_SAVE` | No (default espacio) |
 | `E_RESULT` | Export | `CHAR3` | — |
 | `ES_ERROR` | Export | `ZFI_DE_XX_WS_ERROR` | — (solo NOK) |
@@ -599,9 +599,37 @@ OTHERS`) — por eso se usa `SY-MSGID`/`MSGNO`/`MSGTY`/`MSGV1-4` directo,
 sin el mecanismo de lectura del log BAL de EA00/EA20. Sin confirmar
 con un caso real todavía (mismo pendiente que EA19).
 
+### Hallazgo en QA (30/12/2026) y fix: `I_ICREASON` no puede quedar vacío
+
+Primera prueba real con `I_ICREASON` vacío (hipótesis original: como
+`ZZMEACAN` no existe, siempre queda en `SPACE`): la ejecución "salta"
+con un error en bruto (`E9011` "No existe TE272") dentro de
+`ISU_REVERSE_CA_BILL_DOC`, en vez de un `NOK` limpio. **Verificado en
+SE16N que la anulación en sí funcionó correctamente** (`ERDK`/`ERCHC`
+de ese `OPBEL` muestran factura y documentos de cálculo anulados de
+forma consistente, mismo número y fecha) — el error es posterior al
+trabajo real, no deja nada a medias, pero tampoco se captura limpio.
+
+Causa real: motivo de anulación vacío no tiene fila en `TE272`/
+`V_TE272_INV` en este sistema — `REACAN04` valida esto él mismo, de
+forma limpia, en pantalla (`AT SELECTION-SCREEN`) antes de llamar a
+nada; nosotros no lo replicábamos. **Fix**: `I_ICREASON` pasa a ser
+**obligatorio** (decisión del usuario — no hay un motivo por defecto
+razonable sin indicación de Diego), con validación propia
+(`SELECT SINGLE * FROM v_te272_inv WHERE bcreason = i_icreason`) que
+da `NOK` limpio si no existe, antes de llamar a ninguna FM. Motivos
+válidos en este sistema (tabla `TE272`): `00` Reclamación Cliente,
+`01` Cálculo erróneo, `02` Facturación errónea, `03` Instalación
+Desconectada, `04` Tarifa incorrecta.
+
+**El `OPBEL` usado en esa primera prueba (`616500002868`) quedó
+anulado de verdad en QA** — no reutilizar para la siguiente prueba,
+hace falta uno nuevo.
+
 ### Pendiente / no verificado
 
-- No probado todavía en QA — primera versión.
+- Repetir la prueba con el fix (`I_ICREASON` informado) y un `OPBEL`
+  nuevo — todavía no confirmado el camino OK limpio ni un NOK real.
 - Integración CI deshabilitada deliberadamente, no replicada.
 - Selección manual de documentos de cálculo y cadenas de correcciones
   encadenadas (`FORM EVENT_R502`) — fuera de alcance.

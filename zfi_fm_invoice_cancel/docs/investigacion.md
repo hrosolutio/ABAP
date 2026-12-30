@@ -44,9 +44,17 @@ distintos tipos de documento, a pesar de que ambas transacciones
   validación bloqueante.
 - `PERFORM set_icreason` → llama a `PERFORM set_ic_reason IN PROGRAM
   zzmeacan IF FOUND` — **`ZZMEACAN` no existe en este sistema**
-  (verificado), así que `ICREASON` se queda siempre en su valor de
-  pantalla por defecto (`SPACE`). No hay lógica de negocio oculta que
-  replicar aquí.
+  (verificado), así que `ICREASON` se queda siempre en `SPACE` como
+  propuesta de pantalla en `REACAN04`. **Importante, probado en QA
+  (30/12/2026)**: eso NO significa que `SPACE` sea un valor válido
+  para ejecutar — `REACAN04` tiene su PROPIA validación en `AT
+  SELECTION-SCREEN` (`SELECT SINGLE * FROM v_te272_inv WHERE
+  bcreason = icreason. IF sy-subrc NE 0. MESSAGE e305(eb) WITH
+  icreason. ENDIF.`) que se aplica siempre, independientemente de
+  cómo se haya rellenado `ICREASON` — y en este sistema **no existe
+  una fila en `V_TE272_INV` para `BCREASON = SPACE`**. Ver sección
+  "Hallazgo en QA" más abajo: sin replicar esta validación, el
+  problema no se ve de forma limpia, revienta en bruto más adelante.
 
 ## FORM SET_CANC_PARAM (propio de REACAN04, código fuente verificado)
 
@@ -176,6 +184,62 @@ PROCESSING` (EA19). Por eso esta primera versión usa `SY-MSGID`/
 log BAL de EA00/EA20 — **pendiente de confirmar con un caso real que
 falle** (mismo pendiente que en EA19, todavía sin resolver tampoco
 ahí).
+
+## Hallazgo en QA (30/12/2026): I_ICREASON vacío revienta en bruto
+
+Primera prueba real: `ZFI_FM_INVOICE_CANCEL` con `I_OPBEL =
+616500002868`, `I_ICREASON` vacío (siguiendo la hipótesis original de
+que `ICREASON` siempre queda en `SPACE` en este sistema). Resultado:
+la ejecución "salta" con un error de ayuda F1 `E9011` ("No existe
+TE272"), en vez de devolver un `NOK` limpio.
+
+**Depurado con breakpoint**: el error salta dentro de la llamada a
+`ISU_REVERSE_CA_BILL_DOC` (código interno no visto, probablemente al
+intentar construir un texto a partir del motivo de anulación para un
+mensaje/log).
+
+**Verificado en SE16N que la anulación en sí SÍ funcionó**, a pesar
+del error:
+- `ERDK` (`OPBEL = 616500002868`): `NºDocAnul = 610000009134`,
+  columna "A" (anulado) marcada, modificado el día de la prueba.
+- `ERCHC` (`OPBEL = 616500002868`): los dos documentos de cálculo
+  ligados (`510100273969`, `510100415124`) muestran el MISMO
+  `NºDocAnul = 610000009134` y la MISMA `Fe.anul.`/`FeCntbAnul` que la
+  factura — consistente, sin ningún documento a medias.
+
+Esto descarta la hipótesis inicial de que hiciera falta un mecanismo
+tipo `MSG_OPEN`/log BAL (como en EA00/EA20) — el trabajo real se
+completa correctamente; el error salta DESPUÉS, en algo secundario
+(probablemente de reporting/mensajería) que no tolera un motivo de
+anulación sin fila en `TE272`.
+
+**Repetida la llamada con el MISMO `OPBEL`** (ya anulado): esta vez NO
+salta el error — consistente con que el documento ya está anulado y
+el código toma otro camino.
+
+**Causa real**: `REACAN04` valida esto él mismo, de forma limpia,
+ANTES de llamar a nada (`AT SELECTION-SCREEN`, `SELECT SINGLE * FROM
+v_te272_inv WHERE bcreason = icreason`, `MESSAGE e305(eb)` si no
+existe) — nosotros no replicábamos esa validación, así que el mismo
+problema de fondo (motivo vacío sin fila en `TE272`) nos revienta
+tarde y en bruto en vez de limpio y pronto.
+
+**Motivos de anulación válidos en este sistema** (SE16N, tabla
+`TE272`): `00` Reclamación Cliente, `01` Cálculo erróneo, `02`
+Facturación errónea, `03` Instalación Desconectada, `04` Tarifa
+incorrecta. Ninguno es "vacío".
+
+**Decisión del usuario (30/12/2026)**: `I_ICREASON` pasa a ser
+**obligatorio** (no se elige un valor por defecto de negocio sin
+indicación de Diego). Se añade una validación propia replicando la de
+`REACAN04` (`SELECT SINGLE * FROM v_te272_inv WHERE bcreason =
+i_icreason`) — si no existe, `NOK` limpio con código `102` antes de
+llamar a ninguna FM.
+
+**Importante — documento de prueba "quemado"**: el `OPBEL`
+`616500002868` usado en esta prueba quedó anulado de verdad en QA.
+Para la próxima prueba (con el fix y un motivo válido) hace falta un
+`OPBEL` nuevo, no reutilizar este.
 
 ## Pendiente / no verificado
 

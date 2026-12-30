@@ -4,7 +4,7 @@ FUNCTION zfi_fm_invoice_cancel.
 *"  IMPORTING
 *"     VALUE(I_OPBEL) TYPE  OPBEL_KK
 *"     VALUE(I_AUGBD) TYPE  FKKOP-AUGBD OPTIONAL
-*"     VALUE(I_ICREASON) TYPE  ERDK-ICREASON OPTIONAL
+*"     VALUE(I_ICREASON) TYPE  ERDK-ICREASON
 *"     VALUE(I_ABP_SAVE) TYPE  EINV01-ABP_SAVE OPTIONAL
 *"  EXPORTING
 *"     VALUE(E_RESULT) TYPE  CHAR3
@@ -55,9 +55,8 @@ FUNCTION zfi_fm_invoice_cancel.
 *      plan cuotas fijas"), BLART (el determinado), RUN_NO=' ',
 *      TCODE='EA13' (igual que el real, para que el log/auditoría
 *      quede consistente con lo que vería EA13), ICREASON (motivo de
-*      anulación - en este sistema SIEMPRE vacío: el exit que lo
-*      rellenaría, ZZMEACAN, NO EXISTE, verificado leyendo FORM
-*      SET_ICREASON), CORDATE=SY-DATUM (fecha de corrección - solo
+*      anulación - ver más abajo, PROBADO EN QA que NO puede quedar
+*      vacío), CORDATE=SY-DATUM (fecha de corrección - solo
 *      relevante si hay customizing específico de IVA por fecha de
 *      facturación, TE503-STSAM; no se expone como parámetro, se
 *      asume el mismo comportamiento que tendría dejarlo con su
@@ -99,6 +98,28 @@ FUNCTION zfi_fm_invoice_cancel.
 *      interno propio), así que hace falta un ROLLBACK WORK explícito
 *      para el lado de CÁLCULO que sí falló - replicado igual que
 *      REACAN04.
+*
+* ICREASON (motivo de anulación) - PROBADO EN QA (30/12/2026): dejarlo
+* vacío NO es válido en este sistema - no hay fila en la tabla de
+* motivos (TE272/V_TE272_INV) para motivo vacío. El error no se ve
+* limpio: salta DESPUÉS de que la anulación real ya se ha hecho (se
+* comprobó en SE16N, ERDK/ERCHC: la factura Y los documentos de
+* cálculo quedan anulados correctamente, con el mismo número y fecha
+* de anulación) - algo posterior (probablemente construir un texto a
+* partir del motivo para un mensaje/log) revienta en bruto al no
+* encontrar la fila. REACAN04 tiene su propia validación en pantalla
+* (AT SELECTION-SCREEN: SELECT SINGLE * FROM v_te272_inv WHERE
+* bcreason = icreason, MESSAGE e305 si no existe) que TAMBIÉN
+* rechazaría un motivo vacío en este sistema - solo que de forma
+* controlada, ANTES de llamar a nada. Decisión del usuario: I_ICREASON
+* pasa a ser OBLIGATORIO (no hay valor por defecto razonable que
+* podamos elegir nosotros sin indicación de Diego) - se replica la
+* misma validación de REACAN04 contra V_TE272_INV antes de llamar a
+* cualquier FM, para devolver un NOK limpio en vez de dejar que
+* reviente en bruto. Motivos válidos en este sistema (SE16N, tabla
+* TE272): '00' Reclamación Cliente, '01' Cálculo erróneo, '02'
+* Facturación errónea, '03' Instalación Desconectada, '04' Tarifa
+* incorrecta.
 *
 * CONVERSIÓN DE TIPOS (confirmado en SE11, 22/12/2026): ISU_SELECT_
 * BILL_DOC devuelve YT_BELNR tipado STRUC_BELNR (campo BELNR), pero
@@ -150,6 +171,7 @@ FUNCTION zfi_fm_invoice_cancel.
         ls_opbel_canc TYPE inv_opbel,
         lt_st_opbel   TYPE e_printdoc_tab,
         ls_canc_param TYPE isu21_canc_param,
+        ls_te272_inv  TYPE v_te272_inv,
         lv_desc       TYPE string.
 
   CLEAR: e_result, es_error.
@@ -161,6 +183,27 @@ FUNCTION zfi_fm_invoice_cancel.
     e_result             = 'NOK'.
     es_error-code        = '102'.
     es_error-description = 'I_OPBEL es obligatorio'.
+    RETURN.
+  ENDIF.
+
+  IF i_icreason IS INITIAL.
+    e_result             = 'NOK'.
+    es_error-code        = '102'.
+    es_error-description = 'I_ICREASON es obligatorio'.
+    RETURN.
+  ENDIF.
+
+*----------------------------------------------------------------------*
+* 1b. Validar que el motivo de anulación existe (ver cabecera: replica
+*     la validación AT SELECTION-SCREEN de REACAN04 - probado en QA
+*     que un motivo sin fila en esta tabla revienta en bruto más
+*     adelante, en vez de dar un NOK limpio).
+*----------------------------------------------------------------------*
+  SELECT SINGLE * FROM v_te272_inv INTO ls_te272_inv WHERE bcreason = i_icreason.
+  IF sy-subrc <> 0.
+    e_result             = 'NOK'.
+    es_error-code        = '102'.
+    es_error-description = |Motivo de anulación { i_icreason } no válido|.
     RETURN.
   ENDIF.
 

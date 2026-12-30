@@ -12,7 +12,7 @@ individual") para anular, desde un sistema externo (vía MuleSoft), un
 documento de factura concreto junto con los documentos de cálculo que
 contiene.
 
-## Estado: PRIMERA VERSIÓN, sin probar
+## Estado: PRIMERA VERSIÓN, sin probar (camino OK probado parcialmente, ver abajo)
 
 Confirmado en SE11 (22/12/2026): `STRUC_BELNR` (salida de
 `ISU_SELECT_BILL_DOC`) tiene el campo `BELNR`, distinto de `INV_OPBEL`
@@ -20,6 +20,19 @@ Confirmado en SE11 (22/12/2026): `STRUC_BELNR` (salida de
 pero nombres de campo distintos. El código ya convierte explícitamente
 entre ambas tablas (no reutiliza la misma), así que no es bloqueante
 para activar y probar.
+
+**Probado en QA (30/12/2026) con `I_ICREASON` vacío**: la anulación en
+sí **funcionó** (factura y documentos de cálculo quedaron anulados
+correctamente, verificado en `ERDK`/`ERCHC` — mismo número y fecha de
+anulación en los tres documentos), pero algo posterior revienta en
+bruto (no da un `NOK` limpio) porque un motivo de anulación vacío no
+tiene fila en la tabla de motivos (`TE272`/`V_TE272_INV`) en este
+sistema. **Corregido**: `I_ICREASON` pasa a ser **obligatorio**, con
+una validación propia (replicando la que hace `REACAN04` en su propia
+pantalla) que da `NOK` limpio si el motivo no existe, antes de llamar
+a nada. Ver `docs/investigacion.md` para el detalle completo. Pendiente
+de volver a probar con el fix y un `OPBEL` nuevo (el usado en esta
+prueba ya quedó anulado de verdad).
 
 Cadena real localizada leyendo el código fuente de `REACAN04` y de
 las FM que llama (sin depurar, salvo dos constantes puntuales
@@ -50,14 +63,16 @@ docs/
 |---|---|---|---|---|
 | `I_OPBEL` | Import | `OPBEL_KK` | Sí | Documento de factura a anular |
 | `I_AUGBD` | Import | `FKKOP-AUGBD` | No (default hoy) | Fecha de anulación |
-| `I_ICREASON` | Import | `ERDK-ICREASON` | No (default espacio) | Motivo de anulación |
+| `I_ICREASON` | Import | `ERDK-ICREASON` | Sí | Motivo de anulación (debe existir en `TE272`; probado en QA que no puede quedar vacío — ver abajo) |
 | `I_ABP_SAVE` | Import | `EINV01-ABP_SAVE` | No (default espacio) | Mantener plan de cuotas fijas |
 | `E_RESULT` | Export | `CHAR3` | — | `OK` / `NOK` |
 | `ES_ERROR` | Export | `ZFI_DE_XX_WS_ERROR` (`CODE`, `DESCRIPTION`) | — | Mensaje de SAP y código, informado **solo en el caso NOK** (decisión del usuario, igual que en el resto de desarrollos) |
 
 ## Lógica implementada
 
-1. Valida que `I_OPBEL` esté informado.
+1. Valida que `I_OPBEL` e `I_ICREASON` estén informados, y que
+   `I_ICREASON` exista en `V_TE272_INV` (replica la validación de
+   `REACAN04` en pantalla — ver "Estado" arriba).
 2. Determina la clase de documento por defecto con
    `ISU_DB_TE507_04_SINGLE` (si falla, se deja en blanco sin cortar
    el proceso, igual que `REACAN04`).
@@ -89,8 +104,8 @@ docs/
 3. Crear el módulo de función **`ZFI_FM_INVOICE_CANCEL`** dentro del
    grupo:
    - Atributos: marcar **"Módulo de función remoto"** (RFC).
-   - Pestaña *Import*: `I_OPBEL` (obligatorio), `I_AUGBD`,
-     `I_ICREASON`, `I_ABP_SAVE` (opcionales).
+   - Pestaña *Import*: `I_OPBEL`, `I_ICREASON` (obligatorios),
+     `I_AUGBD`, `I_ABP_SAVE` (opcionales).
    - Pestaña *Export*: `E_RESULT`, `ES_ERROR` (tipo DDIC
      `ZFI_DE_XX_WS_ERROR`, reutilizado de los otros desarrollos).
    - Pestaña *Código fuente*: pegar `src/ZFI_FM_INVOICE_CANCEL.abap`.
