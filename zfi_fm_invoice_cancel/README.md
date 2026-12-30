@@ -30,9 +30,24 @@ tiene fila en la tabla de motivos (`TE272`/`V_TE272_INV`) en este
 sistema. **Corregido**: `I_ICREASON` pasa a ser **obligatorio**, con
 una validación propia (replicando la que hace `REACAN04` en su propia
 pantalla) que da `NOK` limpio si el motivo no existe, antes de llamar
-a nada. Ver `docs/investigacion.md` para el detalle completo. Pendiente
-de volver a probar con el fix y un `OPBEL` nuevo (el usado en esta
-prueba ya quedó anulado de verdad).
+a nada.
+
+**Segundo hallazgo en QA, mismo día**: con un motivo distinto pero
+inválido en otro sentido de negocio (documento de cálculo con otro
+posterior sin anular aún, mensaje `AH 330`), la ejecución también se
+cortó por completo en vez de devolver un `NOK` — confirmando que el
+problema de fondo no era solo el motivo vacío, sino la falta de un
+**log de aplicación (BAL)** abierto. `REACAN04` sí abre uno
+(`MSG_OPEN`, objeto `'IU21'`) en su propia `INITIALIZATION`, antes de
+llamar a nada — sin reproducirlo, estos errores escapan como un
+`MESSAGE` en bruto. **Corregido**: se abre el mismo log (objeto
+`'IU21'`) antes de las llamadas de riesgo, con el mismo mecanismo de
+recuperación de mensaje específico (guardar+cerrar+leer el log BAL)
+ya validado en `zfi_fm_billing_execute`/`zfi_fm_billing_cancel`.
+
+Ver `docs/investigacion.md` para el detalle completo. Pendiente de
+volver a probar con ambos fixes y un `OPBEL` nuevo (el usado en la
+primera prueba ya quedó anulado de verdad).
 
 Cadena real localizada leyendo el código fuente de `REACAN04` y de
 las FM que llama (sin depurar, salvo dos constantes puntuales
@@ -95,6 +110,15 @@ docs/
    quedó confirmado por su cuenta, solo hay que deshacer el de
    cálculo — ver `docs/investigacion.md`).
 8. Si OK: `COMMIT WORK` y `E_RESULT = 'OK'` (sin rellenar `ES_ERROR`).
+
+Desde el paso 1c, toda la ejecución transcurre con un **log de
+aplicación (BAL) abierto** (`MSG_OPEN`, objeto `'IU21'`) — igual que
+`REACAN04` en su propia `INITIALIZATION` —, imprescindible para que un
+error dentro de `ISU_SELECT_BILL_DOC`/`ISU_REVERSE_CA_BILL_DOC` sea
+una excepción capturable en vez de un `MESSAGE` en bruto (probado en
+QA, ver "Estado" arriba). En esos dos pasos, si falla, se guarda y
+cierra el log antes de leerlo (`BAL_DB_SEARCH`+`BAL_DB_LOAD`+
+`BAL_LOG_MSG_READ`) para recuperar el mensaje específico real.
 
 ## Instalación en SAP (SE80 / SE37)
 

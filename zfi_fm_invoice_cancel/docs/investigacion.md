@@ -241,6 +241,71 @@ llamar a ninguna FM.
 Para la próxima prueba (con el fix y un motivo válido) hace falta un
 `OPBEL` nuevo, no reutilizar este.
 
+## Segundo hallazgo en QA (30/12/2026) y fix definitivo: falta abrir un log BAL
+
+Con el fix anterior activado (`I_ICREASON` obligatorio) se probó con
+otro `OPBEL` y un motivo válido. Esta vez el error fue distinto (no
+`TE272`): un popup de "Información" (`"Anulación del documento de
+cálculo ... ejecutada correctamente"`) seguido de un mensaje de
+negocio real, `AH 330` — *"Ha intentado anular el documento de cálculo
+510100297987. Esto no es posible ya que existe un documento de
+cálculo 510100656742, cuyo fin del período de cálculo 06.11.2024 es
+posterior al período 06.09.2024 del documento de cálculo
+510100297987. Procedimiento: Anule primero el documento de cálculo
+510100656742."* — una validación de secuencia de documentos de
+cálculo, el mismo tipo de regla de negocio que `AH 371` ("secuencia
+sin huecos") en `zfi_fm_billing_execute`. Documento de cálculo con
+cadena de correcciones encadenadas (fuera de alcance, ver cabecera del
+`.abap`), pero el problema real no es de alcance: **la ejecución se
+cortó por completo** (no devolvió un `NOK` limpio), confirmado
+explícitamente por el usuario.
+
+Esto descarta que el problema de la primera prueba (`TE272`) fuera
+solo "el motivo de anulación está vacío" — el patrón de fondo es más
+general: **sin un log de aplicación (BAL) abierto, cualquier error
+`MAC_MSG_*` dentro de `ISU_REVERSE_CA_BILL_DOC`/
+`ISU_REVERSE_CA_BILL_DOC_1` escapa en bruto**, sea cual sea su causa
+concreta. Esto es exactamente el mismo problema ya resuelto en
+`zfi_fm_billing_execute` (ver su `docs/investigacion.md`) para
+`ISU_SCHEMA_EXECUTE` — solo que aquí se había descartado erróneamente
+al principio, razonando que como `ISU_SELECT_BILL_DOC`/
+`ISU_REVERSE_CA_BILL_DOC` no abren su propio log internamente (a
+diferencia de `ISU_INV_SINGLE_PROCESSING` en EA19), no haría falta
+abrir uno nosotros. Esa conclusión era incorrecta: `REACAN04` SÍ abre
+uno él mismo, en su propia `INITIALIZATION`:
+
+```
+PERFORM protocol_init USING g_handle co_msg_appl_log_in ' ' g_error_flag.
+```
+
+**Valor de `CO_MSG_APPL_LOG_IN` verificado con breakpoint**: `'IU21'`
+(`CONSTANTS: co_msg_appl_log_in TYPE balhdr-object VALUE 'IU21'.`) —
+objeto de log de aplicación distinto del `'IU00'` de EA00 y del
+`'IU02'` de EA20/EA19, propio de EA13.
+
+**Fix**: se abre un log con `MSG_OPEN` (objeto `'IU21'`, número
+externo = `GUID_CREATE` propio, `X_NO_DIALOG='X'`) justo después de
+validar `I_OPBEL`/`I_ICREASON` (paso 1c), ANTES de cualquier llamada
+real — mismo orden que la `INITIALIZATION` de `REACAN04`. Se cierra en
+TODOS los caminos de salida (éxito y cada error). En los dos pasos de
+riesgo (`ISU_SELECT_BILL_DOC`, `ISU_REVERSE_CA_BILL_DOC`) se aplica el
+mismo mecanismo completo de recuperación de mensaje específico que
+`zfi_fm_billing_execute`/`zfi_fm_billing_cancel`: capturar `SY-MSG*`
+en variables locales ANTES de tocar nada más, guardar+cerrar el log
+(`MSG_PREPARE_CLOSE`+`MSG_ACTION` acción `'017S'`+`COMMIT WORK`+
+`MSG_CLOSE` — imprescindible ANTES de leer, `BAL_DB_SEARCH`/
+`BAL_DB_LOAD` leen de BD, no de memoria), y buscar el mensaje real
+(`BAL_DB_SEARCH`+`BAL_DB_LOAD`+`BAL_LOG_MSG_READ`, primer mensaje tipo
+`A`/`E` con texto no vacío), con el respaldo `SY-MSG*` si la lectura no
+trae nada útil. En los pasos de FIKEY (`ISU_INV_CHECK_FIKEY_FOR_BW`,
+`FKK_FIKEY_CHECK`, `FKK_CALL_EVENT_1113`) basta con cerrar el log sin
+leerlo (excepciones `RAISE` explícitas, no `MAC_MSG_*`, menor riesgo de
+que escapen en bruto).
+
+**Pendiente de volver a probar** con ambos fixes (`I_ICREASON`
+obligatorio + log BAL) y un `OPBEL` nuevo sin cadena de correcciones
+encadenadas (para probar primero el camino simple que sí cubrimos).
+
 ## Pendiente / no verificado
 
 - No probado todavía en QA (ni camino OK ni NOK) — primera versión.

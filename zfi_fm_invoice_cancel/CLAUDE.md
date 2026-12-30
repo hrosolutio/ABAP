@@ -116,10 +116,41 @@ Desconectada, `04` Tarifa incorrecta.
 anulado de verdad en QA** — no reutilizar para la siguiente prueba,
 hace falta uno nuevo.
 
+## Segundo hallazgo en QA (mismo día) y fix definitivo: falta abrir un log BAL
+
+Con el fix de `I_ICREASON` activado, probado con otro `OPBEL` y motivo
+válido: salió un error DISTINTO (`AH 330`, "documento de cálculo
+posterior sin anular primero" — misma familia de regla que `AH 371` en
+EA00, documento con cadena de correcciones encadenadas, fuera de
+alcance) y **la ejecución igualmente se cortó por completo**, sin
+`NOK` limpio. Esto confirma que el problema de fondo NO era solo "el
+motivo está vacío" — es más general: **sin un log de aplicación (BAL)
+abierto, cualquier error `MAC_MSG_*` dentro de
+`ISU_REVERSE_CA_BILL_DOC`/`ISU_REVERSE_CA_BILL_DOC_1` escapa en
+bruto**, sea cual sea su causa. Mismo problema ya resuelto en EA00
+(`ISU_SCHEMA_EXECUTE`) — se había descartado aquí por error, asumiendo
+que como `ISU_SELECT_BILL_DOC`/`ISU_REVERSE_CA_BILL_DOC` no abren su
+propio log (a diferencia de `ISU_INV_SINGLE_PROCESSING` en EA19), no
+haría falta. Pero `REACAN04` SÍ abre uno él mismo en su propia
+`INITIALIZATION` (`PERFORM protocol_init USING g_handle
+co_msg_appl_log_in ' ' g_error_flag`) — constante `CO_MSG_APPL_LOG_IN`
+verificada con breakpoint: **`'IU21'`**.
+
+**Fix**: `MSG_OPEN` (objeto `'IU21'`, número externo = `GUID_CREATE`
+propio, `X_NO_DIALOG='X'`) justo tras validar `I_OPBEL`/`I_ICREASON`,
+antes de cualquier llamada real — cerrado en todos los caminos de
+salida. Mismo mecanismo completo de recuperación de mensaje específico
+que EA00/EA20 aplicado a `ISU_SELECT_BILL_DOC`/
+`ISU_REVERSE_CA_BILL_DOC` (capturar `SY-MSG*` antes de tocar nada más,
+guardar+cerrar el log ANTES de leerlo, `BAL_DB_SEARCH`+`BAL_DB_LOAD`+
+`BAL_LOG_MSG_READ`); en los pasos de FIKEY basta con cerrar el log sin
+leerlo (excepciones `RAISE` explícitas, no `MAC_MSG_*`).
+
 ## Pendiente / no verificado
 
-- Repetir la prueba con el fix (`I_ICREASON` informado) y un `OPBEL`
-  nuevo — todavía no confirmado el camino OK limpio ni un NOK real.
+- Repetir la prueba con ambos fixes (`I_ICREASON` + log BAL) y un
+  `OPBEL` nuevo sin cadena de correcciones encadenadas — todavía no
+  confirmado el camino OK limpio ni un NOK real.
 - Integración CI deshabilitada deliberadamente, no replicada.
 - Selección manual de documentos de cálculo y cadenas de correcciones
   encadenadas (`FORM EVENT_R502`) — fuera de alcance.

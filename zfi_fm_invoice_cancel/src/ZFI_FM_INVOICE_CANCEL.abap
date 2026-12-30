@@ -132,10 +132,32 @@ FUNCTION zfi_fm_invoice_cancel.
 * MENSAJES DE ERROR: ni ISU_SELECT_BILL_DOC ni ISU_REVERSE_CA_BILL_DOC
 * (código fuente verificado) usan un mensaje genérico de envoltura
 * (MAC_MSG_PUTX/MAC_MSG_PUTX_WP) - usan MAC_MSG_REPEAT/MAC_MSG_OTHERS,
-* igual familia que ISU_INV_SINGLE_PROCESSING (EA19). Por eso esta
-* primera versión usa SY-MSGID/MSGNO/MSGTY/MSGV1-4 directo, sin el
-* mecanismo de lectura del log BAL de EA00/EA20. PENDIENTE DE
-* CONFIRMAR EN QA con un caso real que falle (igual que en EA19).
+* igual familia que ISU_INV_SINGLE_PROCESSING (EA19). PROBADO EN QA que
+* SY-MSG* no basta de todas formas - ver el apartado "LOG DE
+* APLICACIÓN" justo abajo: sin log BAL abierto, ciertos errores
+* escapan en bruto en vez de ser una excepción capturable.
+*
+* LOG DE APLICACIÓN (BAL) - PROBADO EN QA (30/12/2026) que hace falta:
+* sin un log abierto, un error real (motivo de anulación sin fila en
+* TE272, ver arriba - pero podría ser cualquier otro MAC_MSG_* interno
+* de ISU_REVERSE_CA_BILL_DOC_1, código no visto) escapa en bruto como
+* un MESSAGE sin capturar (ayuda F1 tipo "Performance Assistant"),
+* interrumpiendo la ejecución en vez de devolver un NOK limpio -
+* aunque el trabajo real ya se hubiera completado correctamente
+* (verificado en ERDK/ERCHC). REACAN04 SÍ abre un log de este tipo él
+* mismo en su INITIALIZATION (PERFORM protocol_init USING g_handle
+* co_msg_appl_log_in ' ' g_error_flag) - constante CO_MSG_APPL_LOG_IN
+* verificada con breakpoint: objeto 'IU21'. Replicado aquí con
+* MSG_OPEN (objeto 'IU21', número externo = GUID propio vía
+* GUID_CREATE, X_NO_DIALOG='X'), abierto ANTES de cualquier llamada
+* real (igual orden que REACAN04), cerrado en todos los caminos de
+* salida. Mismo mecanismo de recuperación de mensaje específico que
+* EA00/EA20 (guardar+cerrar ANTES de leer - BAL_DB_SEARCH/BAL_DB_LOAD
+* leen de BD, no de memoria) aplicado a los dos pasos de riesgo
+* (ISU_SELECT_BILL_DOC, ISU_REVERSE_CA_BILL_DOC); los pasos de FIKEY
+* (ISU_INV_CHECK_FIKEY_FOR_BW, FKK_FIKEY_CHECK, FKK_CALL_EVENT_1113)
+* usan excepciones RAISE explícitas, no MAC_MSG_*, así que ahí basta
+* con cerrar el log y usar SY-MSG* directo.
 *
 * NO VERIFICADO / PENDIENTE:
 * - No probado todavía en QA (ni camino OK ni NOK) - primera versión.
@@ -154,10 +176,9 @@ FUNCTION zfi_fm_invoice_cancel.
 *   no verificado.
 *----------------------------------------------------------------------*
 
-  DATA: lv_fikey      TYPE fikey_kk,
-        lv_augbd      TYPE fkkop-augbd,
-        ls_te507_04   TYPE te507_04,
-        lt_erchc      TYPE erchc_tab,
+  DATA: lv_fikey         TYPE fikey_kk,
+        lv_augbd         TYPE fkkop-augbd,
+        ls_te507_04      TYPE te507_04,
 *       CONFIRMADO EN SE11 (22/12/2026): STRUC_BELNR tiene el campo
 *       BELNR (CHAR12), NO OPBEL - distinto de INV_OPBEL (campo
 *       OPBEL, mismo CHAR12). Mismo tipo de situación que RFGEN-HEADER
@@ -165,14 +186,37 @@ FUNCTION zfi_fm_invoice_cancel.
 *       memoria, pero NO es seguro asumir que un MOVE/reutilización
 *       directa entre ellos sea correcto solo por eso - se usan dos
 *       tablas distintas y se convierte explícitamente campo a campo.
-        lt_belnr      TYPE STANDARD TABLE OF struc_belnr,
-        ls_belnr      TYPE struc_belnr,
-        lt_opbel_canc TYPE STANDARD TABLE OF inv_opbel,
-        ls_opbel_canc TYPE inv_opbel,
-        lt_st_opbel   TYPE e_printdoc_tab,
-        ls_canc_param TYPE isu21_canc_param,
-        ls_te272_inv  TYPE v_te272_inv,
-        lv_desc       TYPE string.
+        lt_belnr         TYPE STANDARD TABLE OF struc_belnr,
+        ls_belnr         TYPE struc_belnr,
+        lt_opbel_canc    TYPE STANDARD TABLE OF inv_opbel,
+        ls_opbel_canc    TYPE inv_opbel,
+        lt_st_opbel      TYPE e_printdoc_tab,
+        ls_canc_param    TYPE isu21_canc_param,
+        ls_te272_inv     TYPE v_te272_inv,
+        lv_desc          TYPE string,
+*       Log de aplicación (BAL) - ver cabecera, mismo mecanismo que
+*       EA00/EA20 (objeto 'IU21' en vez de 'IU00'/'IU02').
+        lv_msg_handle    TYPE emsg_gen-handle,
+        ls_msg_parm      TYPE eemsg_parm_open,
+        lv_extnumber     TYPE emma_bpguid_c,
+        lv_log_changed   TYPE regen-kennzx,
+        lv_log_closed    TYPE c LENGTH 1,
+        ls_log_filter    TYPE bal_s_lfil,
+        ls_obj_range     LIKE LINE OF ls_log_filter-object,
+        ls_ext_range     LIKE LINE OF ls_log_filter-extnumber,
+        lt_log_header    TYPE balhdr_t,
+        lt_bal_loghandle TYPE bal_t_logh,
+        lt_bal_msghandle TYPE bal_t_msgh,
+        lt_bal_msgh_sort TYPE STANDARD TABLE OF balmsghndl,
+        ls_bal_msghandle TYPE balmsghndl,
+        ls_bal_msg       TYPE bal_s_msg,
+        lv_bal_msg_text  TYPE c LENGTH 200,
+        lv_fb_msgid      TYPE sy-msgid,
+        lv_fb_msgno      TYPE sy-msgno,
+        lv_fb_msgty      TYPE sy-msgty,
+        lv_fb_msgv1      TYPE sy-msgv1,
+        lv_fb_msgv2      TYPE sy-msgv2,
+        lv_subrc         TYPE sy-subrc.
 
   CLEAR: e_result, es_error.
 
@@ -213,6 +257,45 @@ FUNCTION zfi_fm_invoice_cancel.
   ENDIF.
 
 *----------------------------------------------------------------------*
+* 1c. Abrir el log de aplicación (BAL), igual que REACAN04 en su propia
+*     INITIALIZATION (ver cabecera) - imprescindible para que los
+*     errores de las llamadas siguientes sean una excepción capturable
+*     en vez de un MESSAGE en bruto.
+*----------------------------------------------------------------------*
+  CALL FUNCTION 'GUID_CREATE'
+    IMPORTING
+      ev_guid_32 = lv_extnumber.
+
+  CLEAR ls_msg_parm.
+  ls_msg_parm-appl_log  = 'IU21'.
+  ls_msg_parm-extnumber = lv_extnumber.
+
+  CALL FUNCTION 'MSG_OPEN'
+    EXPORTING
+      x_no_dialog  = gc_true
+      x_log        = gc_true
+    IMPORTING
+      y_msg_handle = lv_msg_handle
+    CHANGING
+      xy_parm      = ls_msg_parm
+    EXCEPTIONS
+      failed       = 1
+      subs_invalid = 2
+      log_invalid  = 3
+      OTHERS       = 4.
+
+  IF sy-subrc <> 0.
+    e_result             = 'NOK'.
+    es_error-code        = |{ sy-subrc }|.
+    IF sy-msgid IS NOT INITIAL.
+      es_error-description = |Error SAP { sy-msgid } { sy-msgno } (tipo { sy-msgty })|.
+    ELSE.
+      es_error-description = |Error técnico en MSG_OPEN (sy-subrc { sy-subrc })|.
+    ENDIF.
+    RETURN.
+  ENDIF.
+
+*----------------------------------------------------------------------*
 * 2. Clase de documento por defecto (ver cabecera: si falla, se deja
 *    en blanco sin cortar el proceso, igual que REACAN04).
 *----------------------------------------------------------------------*
@@ -247,6 +330,39 @@ FUNCTION zfi_fm_invoice_cancel.
     ELSE.
       es_error-description = |Error técnico en FKK_CALL_EVENT_1113 (sy-subrc { sy-subrc })|.
     ENDIF.
+
+    CALL FUNCTION 'MSG_PREPARE_CLOSE'
+      EXPORTING
+        x_msg_handle   = lv_msg_handle
+      IMPORTING
+        y_changed      = lv_log_changed
+      EXCEPTIONS
+        not_found      = 1
+        handle_invalid = 2
+        OTHERS         = 3.
+
+    IF lv_log_changed IS NOT INITIAL.
+      CALL FUNCTION 'MSG_ACTION'
+        EXPORTING
+          x_msg_handle         = lv_msg_handle
+          x_action             = '017S'
+        EXCEPTIONS
+          action_not_supported = 1
+          handle_invalid       = 2
+          not_found            = 3
+          OTHERS               = 4.
+      COMMIT WORK.
+    ENDIF.
+
+    CALL FUNCTION 'MSG_CLOSE'
+      EXPORTING
+        x_msg_handle   = lv_msg_handle
+      EXCEPTIONS
+        not_found      = 1
+        handle_invalid = 2
+        OTHERS         = 3.
+
+    lv_log_closed = gc_true.
     RETURN.
   ENDIF.
 
@@ -290,6 +406,39 @@ FUNCTION zfi_fm_invoice_cancel.
     ELSE.
       es_error-description = |Error técnico en ISU_INV_CHECK_FIKEY_FOR_BW (sy-subrc { sy-subrc })|.
     ENDIF.
+
+    CALL FUNCTION 'MSG_PREPARE_CLOSE'
+      EXPORTING
+        x_msg_handle   = lv_msg_handle
+      IMPORTING
+        y_changed      = lv_log_changed
+      EXCEPTIONS
+        not_found      = 1
+        handle_invalid = 2
+        OTHERS         = 3.
+
+    IF lv_log_changed IS NOT INITIAL.
+      CALL FUNCTION 'MSG_ACTION'
+        EXPORTING
+          x_msg_handle         = lv_msg_handle
+          x_action             = '017S'
+        EXCEPTIONS
+          action_not_supported = 1
+          handle_invalid       = 2
+          not_found            = 3
+          OTHERS               = 4.
+      COMMIT WORK.
+    ENDIF.
+
+    CALL FUNCTION 'MSG_CLOSE'
+      EXPORTING
+        x_msg_handle   = lv_msg_handle
+      EXCEPTIONS
+        not_found      = 1
+        handle_invalid = 2
+        OTHERS         = 3.
+
+    lv_log_closed = gc_true.
     RETURN.
   ENDIF.
 
@@ -311,6 +460,39 @@ FUNCTION zfi_fm_invoice_cancel.
     ELSE.
       es_error-description = |Error técnico en FKK_FIKEY_CHECK (sy-subrc { sy-subrc })|.
     ENDIF.
+
+    CALL FUNCTION 'MSG_PREPARE_CLOSE'
+      EXPORTING
+        x_msg_handle   = lv_msg_handle
+      IMPORTING
+        y_changed      = lv_log_changed
+      EXCEPTIONS
+        not_found      = 1
+        handle_invalid = 2
+        OTHERS         = 3.
+
+    IF lv_log_changed IS NOT INITIAL.
+      CALL FUNCTION 'MSG_ACTION'
+        EXPORTING
+          x_msg_handle         = lv_msg_handle
+          x_action             = '017S'
+        EXCEPTIONS
+          action_not_supported = 1
+          handle_invalid       = 2
+          not_found            = 3
+          OTHERS               = 4.
+      COMMIT WORK.
+    ENDIF.
+
+    CALL FUNCTION 'MSG_CLOSE'
+      EXPORTING
+        x_msg_handle   = lv_msg_handle
+      EXCEPTIONS
+        not_found      = 1
+        handle_invalid = 2
+        OTHERS         = 3.
+
+    lv_log_closed = gc_true.
     RETURN.
   ENDIF.
 
@@ -336,13 +518,124 @@ FUNCTION zfi_fm_invoice_cancel.
       OTHERS              = 6.
 
   IF sy-subrc <> 0.
+*   Capturar YA sy-subrc y SY-MSG* en variables locales, ANTES de
+*   tocar nada más (las llamadas siguientes para guardar/leer el log
+*   pueden pisar SY-MSG*) - mismo mecanismo que EA00/EA20.
+    lv_subrc    = sy-subrc.
+    lv_fb_msgid = sy-msgid.
+    lv_fb_msgno = sy-msgno.
+    lv_fb_msgty = sy-msgty.
+    lv_fb_msgv1 = sy-msgv1.
+    lv_fb_msgv2 = sy-msgv2.
+
     e_result      = 'NOK'.
-    es_error-code = |{ sy-subrc }|.
-    IF sy-msgid IS NOT INITIAL.
-      lv_desc = |Error SAP { sy-msgid } { sy-msgno } (tipo { sy-msgty }): { sy-msgv1 } { sy-msgv2 }|.
+    es_error-code = |{ lv_subrc }|.
+
+*   Guardar y cerrar el log YA (BAL_DB_SEARCH/BAL_DB_LOAD leen de BD,
+*   no del buffer en memoria) para poder leer a continuación el
+*   mensaje específico real, si lo hay.
+    CALL FUNCTION 'MSG_PREPARE_CLOSE'
+      EXPORTING
+        x_msg_handle   = lv_msg_handle
+      IMPORTING
+        y_changed      = lv_log_changed
+      EXCEPTIONS
+        not_found      = 1
+        handle_invalid = 2
+        OTHERS         = 3.
+
+    IF lv_log_changed IS NOT INITIAL.
+      CALL FUNCTION 'MSG_ACTION'
+        EXPORTING
+          x_msg_handle         = lv_msg_handle
+          x_action             = '017S'
+        EXCEPTIONS
+          action_not_supported = 1
+          handle_invalid       = 2
+          not_found            = 3
+          OTHERS               = 4.
+      COMMIT WORK.
+    ENDIF.
+
+    CALL FUNCTION 'MSG_CLOSE'
+      EXPORTING
+        x_msg_handle   = lv_msg_handle
+      EXCEPTIONS
+        not_found      = 1
+        handle_invalid = 2
+        OTHERS         = 3.
+
+    lv_log_closed = gc_true.
+
+*   Buscar el mensaje específico real en el log 'IU21' (número externo
+*   = nuestro GUID), ya guardado en BD. Primer mensaje tipo A/E con
+*   texto no vacío.
+    CLEAR: lv_bal_msg_text, ls_log_filter.
+    ls_obj_range-sign   = 'I'.
+    ls_obj_range-option = 'EQ'.
+    ls_obj_range-low    = 'IU21'.
+    APPEND ls_obj_range TO ls_log_filter-object.
+
+    ls_ext_range-sign   = 'I'.
+    ls_ext_range-option = 'EQ'.
+    ls_ext_range-low    = lv_extnumber.
+    APPEND ls_ext_range TO ls_log_filter-extnumber.
+
+    CALL FUNCTION 'BAL_DB_SEARCH'
+      EXPORTING
+        i_s_log_filter     = ls_log_filter
+      IMPORTING
+        e_t_log_header     = lt_log_header
+      EXCEPTIONS
+        log_not_found      = 1
+        no_filter_criteria = 2
+        OTHERS             = 3.
+
+    IF sy-subrc = 0.
+      CALL FUNCTION 'BAL_DB_LOAD'
+        EXPORTING
+          i_t_log_header     = lt_log_header
+        IMPORTING
+          e_t_log_handle     = lt_bal_loghandle
+          e_t_msg_handle     = lt_bal_msghandle
+        EXCEPTIONS
+          no_logs_specified  = 1
+          log_not_found      = 2
+          log_already_loaded = 3
+          OTHERS             = 4.
+
+      IF sy-subrc = 0.
+        lt_bal_msgh_sort = lt_bal_msghandle.
+        SORT lt_bal_msgh_sort BY msgnumber ASCENDING.
+        LOOP AT lt_bal_msgh_sort INTO ls_bal_msghandle.
+          CLEAR: ls_bal_msg, lv_bal_msg_text.
+          CALL FUNCTION 'BAL_LOG_MSG_READ'
+            EXPORTING
+              i_s_msg_handle = ls_bal_msghandle
+            IMPORTING
+              e_s_msg        = ls_bal_msg
+              e_txt_msg      = lv_bal_msg_text
+            EXCEPTIONS
+              log_not_found = 1
+              msg_not_found = 2
+              OTHERS        = 3.
+          IF sy-subrc = 0
+             AND ( ls_bal_msg-msgty = 'A' OR ls_bal_msg-msgty = 'E' )
+             AND lv_bal_msg_text IS NOT INITIAL.
+            EXIT.
+          ENDIF.
+          CLEAR lv_bal_msg_text.
+        ENDLOOP.
+      ENDIF.
+    ENDIF.
+
+    IF lv_bal_msg_text IS NOT INITIAL.
+      es_error-description = lv_bal_msg_text.
+    ELSEIF lv_fb_msgid IS NOT INITIAL.
+      lv_desc = |Error SAP { lv_fb_msgid } { lv_fb_msgno } (tipo { lv_fb_msgty }): { lv_fb_msgv1 } { lv_fb_msgv2 }|.
       es_error-description = lv_desc.
     ELSE.
-      es_error-description = |Error técnico en ISU_SELECT_BILL_DOC (sy-subrc { sy-subrc })|.
+      es_error-description = |Error técnico en ISU_SELECT_BILL_DOC (sy-subrc { lv_subrc })|.
     ENDIF.
     RETURN.
   ENDIF.
@@ -383,21 +676,134 @@ FUNCTION zfi_fm_invoice_cancel.
       OTHERS             = 7.
 
   IF sy-subrc <> 0.
-    e_result      = 'NOK'.
-    es_error-code = |{ sy-subrc }|.
-    IF sy-msgid IS NOT INITIAL.
-      lv_desc = |Error SAP { sy-msgid } { sy-msgno } (tipo { sy-msgty }): { sy-msgv1 } { sy-msgv2 }|.
-      es_error-description = lv_desc.
-    ELSE.
-      es_error-description = |Error técnico en ISU_REVERSE_CA_BILL_DOC (sy-subrc { sy-subrc })|.
-    ENDIF.
+*   Capturar YA sy-subrc y SY-MSG* en variables locales, ANTES del
+*   ROLLBACK WORK condicional (que resetea SY-SUBRC a 0 como efecto
+*   colateral, bug ya conocido de zfi_fm_billing_cancel) y antes de
+*   tocar nada más para guardar/leer el log.
+    lv_subrc    = sy-subrc.
+    lv_fb_msgid = sy-msgid.
+    lv_fb_msgno = sy-msgno.
+    lv_fb_msgty = sy-msgty.
+    lv_fb_msgv1 = sy-msgv1.
+    lv_fb_msgv2 = sy-msgv2.
 
 *   GENERAL_FAULT_BILL (6): el storno de la FACTURA ya quedó
 *   confirmado por su cuenta (commit/rollback interno propio) - solo
 *   hace falta deshacer el lado de CÁLCULO que falló. Replica
 *   exactamente el comentario/lógica de REACAN04.
-    IF sy-subrc = 6.
+    IF lv_subrc = 6.
       ROLLBACK WORK.
+    ENDIF.
+
+    e_result      = 'NOK'.
+    es_error-code = |{ lv_subrc }|.
+
+*   Guardar y cerrar el log YA (BAL_DB_SEARCH/BAL_DB_LOAD leen de BD,
+*   no del buffer en memoria) para poder leer a continuación el
+*   mensaje específico real, si lo hay - mismo mecanismo que en
+*   ISU_SELECT_BILL_DOC (paso 6) y que EA00/EA20.
+    CALL FUNCTION 'MSG_PREPARE_CLOSE'
+      EXPORTING
+        x_msg_handle   = lv_msg_handle
+      IMPORTING
+        y_changed      = lv_log_changed
+      EXCEPTIONS
+        not_found      = 1
+        handle_invalid = 2
+        OTHERS         = 3.
+
+    IF lv_log_changed IS NOT INITIAL.
+      CALL FUNCTION 'MSG_ACTION'
+        EXPORTING
+          x_msg_handle         = lv_msg_handle
+          x_action             = '017S'
+        EXCEPTIONS
+          action_not_supported = 1
+          handle_invalid       = 2
+          not_found            = 3
+          OTHERS               = 4.
+      COMMIT WORK.
+    ENDIF.
+
+    CALL FUNCTION 'MSG_CLOSE'
+      EXPORTING
+        x_msg_handle   = lv_msg_handle
+      EXCEPTIONS
+        not_found      = 1
+        handle_invalid = 2
+        OTHERS         = 3.
+
+    lv_log_closed = gc_true.
+
+*   Buscar el mensaje específico real en el log 'IU21' (número externo
+*   = nuestro GUID), ya guardado en BD. Primer mensaje tipo A/E con
+*   texto no vacío.
+    CLEAR: lv_bal_msg_text, ls_log_filter.
+    ls_obj_range-sign   = 'I'.
+    ls_obj_range-option = 'EQ'.
+    ls_obj_range-low    = 'IU21'.
+    APPEND ls_obj_range TO ls_log_filter-object.
+
+    ls_ext_range-sign   = 'I'.
+    ls_ext_range-option = 'EQ'.
+    ls_ext_range-low    = lv_extnumber.
+    APPEND ls_ext_range TO ls_log_filter-extnumber.
+
+    CALL FUNCTION 'BAL_DB_SEARCH'
+      EXPORTING
+        i_s_log_filter     = ls_log_filter
+      IMPORTING
+        e_t_log_header     = lt_log_header
+      EXCEPTIONS
+        log_not_found      = 1
+        no_filter_criteria = 2
+        OTHERS             = 3.
+
+    IF sy-subrc = 0.
+      CALL FUNCTION 'BAL_DB_LOAD'
+        EXPORTING
+          i_t_log_header     = lt_log_header
+        IMPORTING
+          e_t_log_handle     = lt_bal_loghandle
+          e_t_msg_handle     = lt_bal_msghandle
+        EXCEPTIONS
+          no_logs_specified  = 1
+          log_not_found      = 2
+          log_already_loaded = 3
+          OTHERS             = 4.
+
+      IF sy-subrc = 0.
+        lt_bal_msgh_sort = lt_bal_msghandle.
+        SORT lt_bal_msgh_sort BY msgnumber ASCENDING.
+        LOOP AT lt_bal_msgh_sort INTO ls_bal_msghandle.
+          CLEAR: ls_bal_msg, lv_bal_msg_text.
+          CALL FUNCTION 'BAL_LOG_MSG_READ'
+            EXPORTING
+              i_s_msg_handle = ls_bal_msghandle
+            IMPORTING
+              e_s_msg        = ls_bal_msg
+              e_txt_msg      = lv_bal_msg_text
+            EXCEPTIONS
+              log_not_found = 1
+              msg_not_found = 2
+              OTHERS        = 3.
+          IF sy-subrc = 0
+             AND ( ls_bal_msg-msgty = 'A' OR ls_bal_msg-msgty = 'E' )
+             AND lv_bal_msg_text IS NOT INITIAL.
+            EXIT.
+          ENDIF.
+          CLEAR lv_bal_msg_text.
+        ENDLOOP.
+      ENDIF.
+    ENDIF.
+
+    IF lv_bal_msg_text IS NOT INITIAL.
+      es_error-description = lv_bal_msg_text.
+    ELSEIF lv_fb_msgid IS NOT INITIAL.
+      lv_desc = |Error SAP { lv_fb_msgid } { lv_fb_msgno } (tipo { lv_fb_msgty }): { lv_fb_msgv1 } { lv_fb_msgv2 }|.
+      es_error-description = lv_desc.
+    ELSE.
+      es_error-description = |Error técnico en ISU_REVERSE_CA_BILL_DOC (sy-subrc { lv_subrc })|.
     ENDIF.
     RETURN.
   ENDIF.
@@ -408,5 +814,42 @@ FUNCTION zfi_fm_invoice_cancel.
 *----------------------------------------------------------------------*
   COMMIT WORK.
   e_result = 'OK'.
+
+*----------------------------------------------------------------------*
+* 9. Cerrar el log de aplicación, pase lo que pase. En el camino NOK
+*    el guardado/cierre ya se hizo más arriba (antes de leerlo), así
+*    que aquí solo falta para el camino OK.
+*----------------------------------------------------------------------*
+  IF lv_log_closed IS INITIAL.
+    CALL FUNCTION 'MSG_PREPARE_CLOSE'
+      EXPORTING
+        x_msg_handle   = lv_msg_handle
+      IMPORTING
+        y_changed      = lv_log_changed
+      EXCEPTIONS
+        not_found      = 1
+        handle_invalid = 2
+        OTHERS         = 3.
+
+    IF lv_log_changed IS NOT INITIAL.
+      CALL FUNCTION 'MSG_ACTION'
+        EXPORTING
+          x_msg_handle         = lv_msg_handle
+          x_action             = '017S'
+        EXCEPTIONS
+          action_not_supported = 1
+          handle_invalid       = 2
+          not_found            = 3
+          OTHERS               = 4.
+    ENDIF.
+
+    CALL FUNCTION 'MSG_CLOSE'
+      EXPORTING
+        x_msg_handle   = lv_msg_handle
+      EXCEPTIONS
+        not_found      = 1
+        handle_invalid = 2
+        OTHERS         = 3.
+  ENDIF.
 
 ENDFUNCTION.
