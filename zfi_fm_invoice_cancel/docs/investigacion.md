@@ -306,6 +306,50 @@ que escapen en bruto).
 obligatorio + log BAL) y un `OPBEL` nuevo sin cadena de correcciones
 encadenadas (para probar primero el camino simple que sí cubrimos).
 
+## Validado en QA (31/12/2026): OK confirmado, NOK confirmado con mecanismo de log BAL funcionando
+
+Con ambos fixes activos, el usuario probó con varios `OPBEL` reales
+localizados vía `ISU_S_EITERDK_SELECT_ALL`. **Todos** dieron `NOK` —
+pero esta vez limpio, sin cortar la ejecución en ningún caso:
+
+- `I_OPBEL=616500001734`, `I_ICREASON='01'` → `NOK`, `CODE='005'`,
+  `DESCRIPTION` = `"Imposible anular documento 616500001734; existe
+  mín.un documento subsigui..."` (texto completo recuperado del log
+  BAL — el mecanismo de lectura funciona).
+- `I_OPBEL=616500001050`, `I_ICREASON='01'` → `NOK`, `CODE='006'`,
+  `DESCRIPTION` = `"Error SAP AH 332 (tipo E): 510100279070"` (esta
+  vez el log BAL no tenía el mensaje con texto útil — cayó al
+  respaldo `SY-MSG*`, que da el número de mensaje y el documento
+  afectado pero sin el texto humano completo; sigue siendo un `NOK`
+  limpio, que es lo que importa).
+
+Ambos son la MISMA familia de regla de negocio que `AH 330` (ver
+hallazgo anterior): el documento tiene uno o más documentos
+posteriores/correcciones encadenadas sin anular primero — exactamente
+el escenario que esta primera versión deja fuera de alcance
+(selección manual de documentos "dependientes", `FORM EVENT_R502`).
+Confirma además, de paso, algo importante sobre los datos de prueba de
+este sistema: **la mayoría de las facturas reales que aparecen vía
+`ISU_S_EITERDK_SELECT_ALL` ya tienen documentos encadenados** — hace
+falta una factura MUY reciente (sin corrección posterior todavía) para
+caer dentro del alcance actual.
+
+**Camino OK confirmado**: `I_OPBEL=610000009130` (la factura que
+generó `ZFI_FM_INVOICE_CREATE` en esta misma ola — recién creada, sin
+ningún documento posterior) + `I_ICREASON='01'` → `E_RESULT='OK'`,
+`ES_ERROR` vacío (`CODE='000'`). Confirma que, cuando no hay ningún
+error, el flujo completo (log BAL abierto → `FKK_FIKEY_CHECK` →
+`ISU_SELECT_BILL_DOC` → conversión de tipos → `ISU_REVERSE_CA_BILL_
+DOC` → `COMMIT WORK` → cierre del log) funciona de principio a fin sin
+abrir ningún popup ni dejar el log sin cerrar.
+
+**Conclusión sobre el alcance**: dado que en la práctica casi todos
+los documentos reales de este sistema tienen cadenas de correcciones,
+el caso "simple" (sin cadena) cubierto por esta primera versión puede
+ser poco representativo del uso real en producción. Pendiente de
+trasladar esto a Diego para decidir si hace falta ampliar el alcance a
+incluir documentos dependientes (replicar `FORM EVENT_R502`).
+
 ## Pendiente / no verificado
 
 - No probado todavía en QA (ni camino OK ni NOK) — primera versión.

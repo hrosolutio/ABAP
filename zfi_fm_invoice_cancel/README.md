@@ -12,7 +12,21 @@ individual") para anular, desde un sistema externo (vía MuleSoft), un
 documento de factura concreto junto con los documentos de cálculo que
 contiene.
 
-## Estado: PRIMERA VERSIÓN, sin probar (camino OK probado parcialmente, ver abajo)
+## Estado: validado en QA (31/12/2026)
+
+OK confirmado con `I_OPBEL=610000009130` (factura generada por
+`ZFI_FM_INVOICE_CREATE` en esta misma ola, sin documentos posteriores
+todavía) + `I_ICREASON='01'` → `E_RESULT='OK'`, `ES_ERROR` vacío
+(`CODE='000'`). NOK confirmado varias veces con documentos reales que
+tenían correcciones/documentos encadenados (fuera de alcance, ver
+abajo) — `E_RESULT='NOK'` limpio en todos los casos, sin cortar la
+ejecución (mensajes reales `AH 330`/`AH 332`/`005` "existe mín. un
+documento subsiguiente"). El mecanismo del log BAL (ver más abajo)
+funciona: a veces recupera el texto completo del mensaje desde el log,
+a veces cae al respaldo `SY-MSG*` (solo el número de mensaje y el
+documento afectado, sin texto humano) si el mensaje no quedó bien
+registrado en el log — ambos casos dan un `NOK` limpio, que es lo que
+importa.
 
 Confirmado en SE11 (22/12/2026): `STRUC_BELNR` (salida de
 `ISU_SELECT_BILL_DOC`) tiene el campo `BELNR`, distinto de `INV_OPBEL`
@@ -45,9 +59,8 @@ llamar a nada — sin reproducirlo, estos errores escapan como un
 recuperación de mensaje específico (guardar+cerrar+leer el log BAL)
 ya validado en `zfi_fm_billing_execute`/`zfi_fm_billing_cancel`.
 
-Ver `docs/investigacion.md` para el detalle completo. Pendiente de
-volver a probar con ambos fixes y un `OPBEL` nuevo (el usado en la
-primera prueba ya quedó anulado de verdad).
+Ver `docs/investigacion.md` para el detalle completo de ambos
+hallazgos y del fix.
 
 Cadena real localizada leyendo el código fuente de `REACAN04` y de
 las FM que llama (sin depurar, salvo dos constantes puntuales
@@ -60,7 +73,13 @@ los documentos de cálculo que contiene (a diferencia de `EA20`, que
 solo anula un documento de cálculo sin facturar). Esta versión cubre
 el caso simple de **un único documento de factura concreto**, sin
 selección manual de documentos de cálculo ni cadenas de correcciones
-encadenadas.
+encadenadas. **Importante de cara a producción**: en las pruebas de
+QA, la mayoría de las facturas reales localizadas vía
+`ISU_S_EITERDK_SELECT_ALL` tenían ya documentos encadenados (dan `NOK`
+con `AH 330`/`AH 332`, correctamente) — solo las facturas muy
+recientes (sin corrección posterior todavía) caen dentro del alcance
+actual. Si Diego confirma que hace falta cubrir también el caso con
+cadena de correcciones, sería una ampliación de alcance posterior.
 
 ## Contenido del repositorio
 

@@ -114,7 +114,7 @@ traza de la investigación, sigue en `<desarrollo>/README.md` y
 | `zfi_fm_billing_execute/` | EA00 (ejecutar cálculo) | Validado en QA |
 | `zfi_fm_billing_cancel/` | EA20 (anular cálculo) | Validado en QA |
 | `zfi_fm_invoice_create/` | EA19 (emitir factura) | Validado en QA (OK y NOK propio) |
-| `zfi_fm_invoice_cancel/` | EA13 (anular factura) | Primera versión, sin probar |
+| `zfi_fm_invoice_cancel/` | EA13 (anular factura) | Validado en QA |
 
 Pendientes: `SAP_ATC_006` (bloqueado por Diego), `SAP_ATC_008`
 (exponer R1 existente).
@@ -512,7 +512,11 @@ caso que `T_BC_BELNR_SIM` en `zfi_fm_billing_execute`).
 
 RFC `ZFI_FM_INVOICE_CANCEL`, grupo `ZFI_FG_INV_CANCEL`. Anular un
 documento de factura junto con los documentos de cálculo que
-contiene. **Estado: PRIMERA VERSIÓN, sin probar todavía en QA.**
+contiene. **Estado: validado en QA** (31/12/2026; OK con
+`I_OPBEL=610000009130` — factura sin documentos posteriores, creada
+por `ZFI_FM_INVOICE_CREATE` en esta misma ola — + `I_ICREASON='01'`;
+NOK confirmado varias veces con documentos reales con cadena de
+correcciones, `AH 330`/`AH 332`, siempre limpio gracias al log BAL).
 Detalle narrativo completo en `zfi_fm_invoice_cancel/README.md` y
 `zfi_fm_invoice_cancel/docs/investigacion.md`.
 
@@ -656,13 +660,29 @@ guardar+cerrar el log ANTES de leerlo, `BAL_DB_SEARCH`+`BAL_DB_LOAD`+
 `BAL_LOG_MSG_READ`); en los pasos de FIKEY basta con cerrar el log sin
 leerlo (excepciones `RAISE` explícitas, no `MAC_MSG_*`).
 
+### Validado en QA (31/12/2026)
+
+Con ambos fixes activos: OK confirmado (`I_OPBEL=610000009130` +
+`I_ICREASON='01'` → `E_RESULT='OK'`, `ES_ERROR` vacío). NOK confirmado
+limpio en varios `OPBEL` reales, SIN cortar la ejecución: `CODE='005'`
+`"Imposible anular documento ...; existe mín.un documento subsigui..."`
+(texto completo recuperado del log BAL) y `CODE='006'` `"Error SAP AH
+332 (tipo E): 510100279070"` (esta vez el log BAL no tenía texto útil,
+cayó al respaldo `SY-MSG*` — sigue siendo `NOK` limpio).
+
+**Hallazgo relevante para producción**: la mayoría de las facturas
+reales de este sistema (localizadas vía `ISU_S_EITERDK_SELECT_ALL`)
+YA tienen documentos encadenados — caen fuera del alcance actual
+(`AH 330`/`AH 332`). Solo una factura muy reciente, sin corrección
+posterior, cae dentro del alcance simple cubierto aquí. Pendiente de
+trasladar a Diego si hace falta ampliar el alcance para cubrir también
+documentos dependientes (`FORM EVENT_R502`).
+
 ### Pendiente / no verificado
 
-- Repetir la prueba con ambos fixes (`I_ICREASON` + log BAL) y un
-  `OPBEL` nuevo sin cadena de correcciones encadenadas — todavía no
-  confirmado el camino OK limpio ni un NOK real.
 - Integración CI deshabilitada deliberadamente, no replicada.
 - Selección manual de documentos de cálculo y cadenas de correcciones
-  encadenadas (`FORM EVENT_R502`) — fuera de alcance.
+  encadenadas (`FORM EVENT_R502`) — fuera de alcance, pero parece ser
+  el caso MÁS COMÚN en producción (ver arriba) — a definir con Diego.
 - `CORDATE` no expuesto como parámetro (siempre `SY-DATUM`).
 - Autorización RFC del usuario técnico — no verificado.
